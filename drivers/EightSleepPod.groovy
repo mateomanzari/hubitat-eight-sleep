@@ -1,0 +1,242 @@
+/*
+ * Eight Sleep Pod (Unofficial) - Hubitat C-8 driver
+ * Experimental v0.1.0. No endorsement by Eight Sleep.
+ * Reference: https://github.com/steipete/eightctl
+ *
+ * Credentials are entered in Hubitat device preferences, never in source.
+ * State and settings are stored locally by Hubitat. Do not share hub backups
+ * or diagnostic dumps containing device configuration.
+ */
+import groovy.json.JsonOutput
+import java.net.URLEncoder
+
+metadata {
+    definition(name: "Eight Sleep Pod (Unofficial)", namespace: "community.eightsleep", author: "Hubitat Eight Sleep Project") {
+        capability "Actuator"
+        capability "Switch"
+        capability "Refresh"
+        command "discover"
+        command "setLevel", [[name: "Level (-100 to 100)", type: "NUMBER"]]
+        command "setSideLevel", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]], [name: "Level (-100 to 100)", type: "NUMBER"]]
+        command "sideOn", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]]]
+        command "sideOff", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]]]
+        attribute "leftMode", "string"
+        attribute "rightMode", "string"
+        attribute "soloMode", "string"
+        attribute "leftLevel", "number"
+        attribute "rightLevel", "number"
+        attribute "soloLevel", "number"
+        attribute "availableSides", "string"
+        attribute "lastError", "string"
+    }
+    preferences {
+        input name: "email", type: "string", title: "Eight Sleep account email", required: true
+        input name: "password", type: "password", title: "Eight Sleep password", required: true
+        input name: "defaultSide", type: "enum", title: "Side controlled by Switch/on/off and setLevel", options: ["left", "right", "solo", "both"], defaultValue: "left", required: true
+        input name: "deviceIdOverride", type: "string", title: "Device ID (optional; leave blank for automatic discovery)", required: false
+        input name: "logEnable", type: "bool", title: "Enable diagnostic logs (no secrets)", defaultValue: false
+    }
+}
+
+private static final String AUTH_URL = "https://auth-api.8slp.net/v1/tokens"
+private static final String CLIENT_API = "https://client-api.8slp.net/v1"
+private static final String APP_API = "https://app-api.8slp.net/v1"
+// Public mobile app OAuth client credentials, as documented in eightctl.
+private static final String CLIENT_ID = "0894c7f33bb94800a03f1f4df13a4f38"
+private static final String CLIENT_SECRET = "f0954a3ed5763ba3d06834c73731a32f15f168f47d4f164751275def86db0c76"
+
+def installed() { sendEvent(name: "switch", value: "off"); sendEvent(name: "lastError", value: "") }
+def updated() {
+    unschedule()
+    state.remove("accessToken")
+    state.remove("tokenExpiresAt")
+    state.remove("sideUsers")
+    state.remove("deviceId")
+    state.remove("accountUserId")
+    if (email && password) {
+        discover()
+    }
+}
+def initialize() { discover() }
+
+private void reportError(String msg) {
+    log.warn "Eight Sleep: ${msg}"
+    sendEvent(name: "lastError", value: msg.take(250))
+}
+private void clearError() { sendEvent(name: "lastError", value: "") }
+private void debugMsg(String msg) { if (logEnable) log.debug "Eight Sleep: ${msg}" }
+
+private void authenticate() {
+    if (!email || !password) throw new IllegalStateException("Configure email and password first")
+    String form = [
+        grant_type: "password", username: email, password: password,
+        client_id: CLIENT_ID, client_secret: CLIENT_SECRET
+    ].collect { k, v -> "${URLEncoder.encode(k, 'UTF-8')}=${URLEncoder.encode(v.toString(), 'UTF-8')}" }.join("&")
+    Map result = [:]
+    httpPost([
+        uri: AUTH_URL,
+        requestContentType: "application/x-www-form-urlencoded",
+        contentType: "application/json",
+        body: form,
+        timeout: 20
+    ]) { resp ->
+        if (resp.status != 200) throw new IllegalStateException("Authentication HTTP ${resp.status}")
+        result = resp.data instanceof Map ? resp.data : [:]
+    }
+    if (!result.access_token) throw new IllegalStateException("Authentication did not return a token")
+    state.accessToken = result.access_token.toString()
+    Integer lifetime = (result.expires_in ?: 3600) as Integer
+    state.tokenExpiresAt = now() + Math.max(60, lifetime - 90) * 1000L
+    if (result.userId) state.accountUserId = result.userId.toString()
+    debugMsg("Authenticated successfully")
+}
+
+private Object api(String method, String url, Map payload = null, boolean retry = true) {
+    if (!state.accessToken || now() >= ((state.tokenExpiresAt ?: 0L) as Long)) authenticate()
+    Object result = null
+    Map args = [
+        uri: url, contentType: "application/json", timeout: 20,
+        headers: [
+            Authorization: "Bearer ${state.accessToken}",
+            Accept: "application/json",
+            "User-Agent": "okhttp/4.9.3"
+        ]
+    ]
+    if (payload != null) {
+        args.requestContentType = "application/json"
+        args.body = JsonOutput.toJson(payload)
+    }
+    try {
+        Closure callback = { resp ->
+            if (resp.status >= 300) throw new IllegalStateException("HTTP ${resp.status}")
+            result = resp.data
+        }
+        if (method == "GET") httpGet(args, callback)
+        else if (method == "PUT") httpPut(args, callback)
+        else throw new IllegalArgumentException("Unsupported HTTP method")
+        return result
+    } catch (Exception e) {
+        String message = e.message ?: e.class.simpleName
+        // Avoid logging request details, which may contain auth headers.
+        if (retry && (message.contains("401") || message.contains("Unauthorized"))) {
+            state.remove("accessToken")
+            state.remove("tokenExpiresAt")
+            authenticate()
+            return api(method, url, payload, false)
+        }
+        throw new IllegalStateException("API ${method} failed: ${message.replaceAll(/https?:\\/\\/\\S+/, '[URL]')}")
+    }
+}
+
+private String accountId() {
+    if (state.accountUserId) return state.accountUserId.toString()
+    Map response = api("GET", "${CLIENT_API}/users/me") as Map
+    String id = response?.user?.userId?.toString()
+    if (!id) throw new IllegalStateException("Could not resolve account user")
+    state.accountUserId = id
+    return id
+}
+
+def discover() {
+    try {
+        Map me = api("GET", "${CLIENT_API}/users/me") as Map
+        if (me?.user?.userId) state.accountUserId = me.user.userId.toString()
+        String deviceId = deviceIdOverride?.trim() ?: (me?.user?.currentDevice?.id ?: me?.user?.devices?.find { it })?.toString()
+        // Some accounts lack a currentDevice: use household summary as fallback.
+        if (!deviceId) {
+            Map household = api("GET", "${APP_API}/household/users/${accountId()}/summary") as Map
+            for (def h : (household?.households ?: [])) {
+                for (def s : (h?.sets ?: [])) {
+                    def d = (s?.devices ?: []).find { it?.deviceId }
+                    if (d) { deviceId = d.deviceId.toString(); break }
+                }
+                if (deviceId) break
+            }
+        }
+        if (!deviceId) throw new IllegalStateException("No Pod device found; enter Device ID override")
+        state.deviceId = deviceId
+        String filter = URLEncoder.encode("leftUserId,rightUserId,awaySides", "UTF-8")
+        Map response = api("GET", "${CLIENT_API}/devices/${URLEncoder.encode(deviceId, 'UTF-8')}?filter=${filter}") as Map
+        Map info = (response?.result ?: [:]) as Map
+        String left = info?.leftUserId?.toString()
+        String right = info?.rightUserId?.toString()
+        Map away = info?.awaySides instanceof Map ? info.awaySides : [:]
+        if (away.leftUserId && away.rightUserId && away.leftUserId != away.rightUserId) {
+            left = away.leftUserId.toString(); right = away.rightUserId.toString()
+        } else {
+            if (!left && away.leftUserId) left = away.leftUserId.toString()
+            if (!right && away.rightUserId) right = away.rightUserId.toString()
+        }
+        Map sides = [:]
+        if (left && right && left != right) {
+            sides.left = left
+            sides.right = right
+        } else if (left || right) {
+            sides.solo = left ?: right
+        }
+        if (!sides) throw new IllegalStateException("Pod has no resolvable side assignments")
+        state.sideUsers = sides
+        sendEvent(name: "availableSides", value: sides.keySet().sort().join(","))
+        clearError()
+        debugMsg("Discovered sides: ${sides.keySet().join(',')}")
+        refresh()
+    } catch (Exception e) { reportError("Discovery failed: ${e.message}") }
+}
+
+private List<String> selectedSides(String requested) {
+    Map sides = state.sideUsers instanceof Map ? state.sideUsers : [:]
+    if (!sides) throw new IllegalStateException("Run Discover first")
+    String target = requested?.toLowerCase() ?: "left"
+    if (target == "both") return sides.keySet().sort() as List<String>
+    if (!sides.containsKey(target)) throw new IllegalArgumentException("Side ${target} unavailable; discovered ${sides.keySet()}")
+    return [target]
+}
+
+private void writeState(String side, String mode) {
+    String userId = state.sideUsers[side]
+    api("PUT", "${APP_API}/users/${userId}/temperature", [currentState: [type: mode]])
+}
+
+private void runPower(String requested, boolean enabled) {
+    try {
+        selectedSides(requested).each { side -> writeState(side, enabled ? "smart" : "off") }
+        clearError()
+        refresh()
+    } catch (Exception e) { reportError("Power command failed: ${e.message}") }
+}
+def on() { runPower(defaultSide, true) }
+def off() { runPower(defaultSide, false) }
+def sideOn(String side) { runPower(side, true) }
+def sideOff(String side) { runPower(side, false) }
+
+def setLevel(Number level) { setSideLevel(defaultSide, level) }
+def setSideLevel(String side, Number level) {
+    try {
+        if (level == null || level.intValue() < -100 || level.intValue() > 100 || level.doubleValue() != level.intValue()) {
+            throw new IllegalArgumentException("Level must be an integer from -100 to 100")
+        }
+        selectedSides(side).each { selected ->
+            writeState(selected, "smart")
+            api("PUT", "${APP_API}/users/${state.sideUsers[selected]}/temperature", [currentLevel: level.intValue()])
+        }
+        clearError()
+        refresh()
+    } catch (Exception e) { reportError("Temperature command failed: ${e.message}") }
+}
+
+def refresh() {
+    try {
+        List<String> sides = selectedSides("both")
+        boolean anyOn = false
+        sides.each { side ->
+            String userId = state.sideUsers[side]
+            Map status = api("GET", "${APP_API}/users/${userId}/temperature") as Map
+            String mode = status?.currentState?.type?.toString() ?: "unknown"
+            sendEvent(name: "${side}Mode", value: mode)
+            if (status?.currentLevel != null) sendEvent(name: "${side}Level", value: status.currentLevel as Integer)
+            if (mode != "off" && mode != "unknown") anyOn = true
+        }
+        sendEvent(name: "switch", value: anyOn ? "on" : "off")
+        clearError()
+    } catch (Exception e) { reportError("Refresh failed: ${e.message}") }
+}
