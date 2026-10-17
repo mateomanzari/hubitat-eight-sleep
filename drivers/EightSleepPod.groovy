@@ -9,6 +9,7 @@
  */
 import groovy.json.JsonOutput
 import java.net.URLEncoder
+import groovy.transform.Field
 
 metadata {
     definition(name: "Eight Sleep Pod (Unofficial)", namespace: "community.eightsleep", author: "Hubitat Eight Sleep Project") {
@@ -38,12 +39,12 @@ metadata {
     }
 }
 
-private static final String AUTH_URL = "https://auth-api.8slp.net/v1/tokens"
-private static final String CLIENT_API = "https://client-api.8slp.net/v1"
-private static final String APP_API = "https://app-api.8slp.net/v1"
+@Field static final String AUTH_URL = "https://auth-api.8slp.net/v1/tokens"
+@Field static final String CLIENT_API = "https://client-api.8slp.net/v1"
+@Field static final String APP_API = "https://app-api.8slp.net/v1"
 // Public mobile app OAuth client credentials, as documented in eightctl.
-private static final String CLIENT_ID = "0894c7f33bb94800a03f1f4df13a4f38"
-private static final String CLIENT_SECRET = "f0954a3ed5763ba3d06834c73731a32f15f168f47d4f164751275def86db0c76"
+@Field static final String CLIENT_ID = "0894c7f33bb94800a03f1f4df13a4f38"
+@Field static final String CLIENT_SECRET = "f0954a3ed5763ba3d06834c73731a32f15f168f47d4f164751275def86db0c76"
 
 def installed() { sendEvent(name: "switch", value: "off"); sendEvent(name: "lastError", value: "") }
 def updated() {
