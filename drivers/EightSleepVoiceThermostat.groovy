@@ -40,6 +40,7 @@ def off() { parent.sideOff(device.getDataValue("side")); sendEvent(name:"thermos
 def auto() { heat() }
 def cool() { heat() }
 def emergencyHeat() { heat() }
+def setThermostatFanMode(String mode) { fanAuto() }
 def fanAuto() { sendEvent(name:"thermostatFanMode",value:"auto") }
 def fanOn() { fanAuto() }
 def fanCirculate() { fanAuto() }
