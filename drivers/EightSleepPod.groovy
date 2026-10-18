@@ -1,6 +1,6 @@
 /*
  * Eight Sleep Pod (Unofficial) - Hubitat C-8 driver
- * Experimental v0.3.0. No endorsement by Eight Sleep.
+ * Experimental v0.4.0-beta. No endorsement by Eight Sleep.
  * Reference: https://github.com/steipete/eightctl
  *
  * Credentials are entered in Hubitat device preferences, never in source.
@@ -21,6 +21,8 @@ metadata {
         command "setSideLevel", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]], [name: "Level (-10 to 10)", type: "NUMBER"]]
         command "sideOn", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]]]
         command "sideOff", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]]]
+        command "awayOn", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]]]
+        command "awayOff", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]]]
         attribute "leftMode", "string"
         attribute "rightMode", "string"
         attribute "soloMode", "string"
@@ -29,6 +31,9 @@ metadata {
         attribute "soloLevel", "number"
         attribute "availableSides", "string"
         attribute "lastError", "string"
+        attribute "leftAway", "string"
+        attribute "rightAway", "string"
+        attribute "soloAway", "string"
     }
     preferences {
         input name: "email", type: "string", title: "Eight Sleep account email", required: true
@@ -218,6 +223,22 @@ def off() { runPower(defaultSide, false) }
 def sideOn(String side) { runPower(side, true) }
 def sideOff(String side) { runPower(side, false) }
 
+// The away API is eventually consistent: immediate readback may be stale.
+private void runAway(String requested, boolean enabled) {
+    try {
+        String timestamp = new Date(now() - 86400000L).format("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", TimeZone.getTimeZone("UTC"))
+        selectedSides(requested).each { side ->
+            String userId = state.sideUsers[side]
+            Map payload = [awayPeriod: [(enabled ? "start" : "end"): timestamp]]
+            api("PUT", "${APP_API}/users/${userId}/away-mode", payload)
+        }
+        clearError()
+        refresh()
+    } catch (Exception e) { reportError("Away command failed: ${e.message}") }
+}
+def awayOn(String side) { runAway(side, true) }
+def awayOff(String side) { runAway(side, false) }
+
 def setLevel(Number level) { setSideLevel(defaultSide, level) }
 def setSideLevel(String side, Number level) {
     try {
@@ -244,6 +265,13 @@ def refresh() {
             sendEvent(name: "${side}Mode", value: mode)
             if (status?.currentLevel != null) sendEvent(name: "${side}Level", value: ((status.currentLevel as BigDecimal) / 10).stripTrailingZeros())
             if (mode != "off" && mode != "unknown") anyOn = true
+            try {
+                Map awayStatus = api("GET", "${APP_API}/users/${userId}/away-mode") as Map
+                if (awayStatus?.isAway != null) sendEvent(name: "${side}Away", value: awayStatus.isAway ? "on" : "off")
+            } catch (Exception awayError) {
+                debugMsg("Away status unavailable for ${side}: ${awayError.class.simpleName}")
+                sendEvent(name: "${side}Away", value: "unknown")
+            }
         }
         sendEvent(name: "switch", value: anyOn ? "on" : "off")
         clearError()
