@@ -1,6 +1,6 @@
 /*
  * Eight Sleep Pod (Unofficial) - Hubitat C-8 driver
- * Experimental v0.2.0. No endorsement by Eight Sleep.
+ * Experimental v0.3.0. No endorsement by Eight Sleep.
  * Reference: https://github.com/steipete/eightctl
  *
  * Credentials are entered in Hubitat device preferences, never in source.
@@ -50,6 +50,7 @@ def installed() { sendEvent(name: "switch", value: "off"); sendEvent(name: "last
 def updated() {
     unschedule()
     state.remove("accessToken")
+    state.remove("encryptedAccessToken")
     state.remove("tokenExpiresAt")
     state.remove("sideUsers")
     state.remove("deviceId")
@@ -85,7 +86,8 @@ private void authenticate() {
         result = resp.data instanceof Map ? resp.data : [:]
     }
     if (!result.access_token) throw new IllegalStateException("Authentication did not return a token")
-    state.accessToken = result.access_token.toString()
+    state.encryptedAccessToken = encrypt(result.access_token.toString())
+    state.remove("accessToken")
     Integer lifetime = (result.expires_in ?: 3600) as Integer
     state.tokenExpiresAt = now() + Math.max(60, lifetime - 90) * 1000L
     if (result.userId) state.accountUserId = result.userId.toString()
@@ -93,12 +95,17 @@ private void authenticate() {
 }
 
 private Object api(String method, String url, Map payload = null, boolean retry = true) {
-    if (!state.accessToken || now() >= ((state.tokenExpiresAt ?: 0L) as Long)) authenticate()
+    // Migrate previously cached plaintext tokens and keep only encrypted state.
+    if (state.accessToken) {
+        state.encryptedAccessToken = encrypt(state.accessToken.toString())
+        state.remove("accessToken")
+    }
+    if (!state.encryptedAccessToken || now() >= ((state.tokenExpiresAt ?: 0L) as Long)) authenticate()
     Object result = null
     Map args = [
         uri: url, contentType: "application/json", timeout: 20,
         headers: [
-            Authorization: "Bearer ${state.accessToken}",
+            Authorization: "Bearer ${decrypt(state.encryptedAccessToken.toString())}",
             Accept: "application/json",
             "User-Agent": "okhttp/4.9.3"
         ]
@@ -120,6 +127,7 @@ private Object api(String method, String url, Map payload = null, boolean retry 
         String message = e.message ?: e.class.simpleName
         // Avoid logging request details, which may contain auth headers.
         if (retry && (message.contains("401") || message.contains("Unauthorized"))) {
+            state.remove("encryptedAccessToken")
             state.remove("accessToken")
             state.remove("tokenExpiresAt")
             authenticate()
