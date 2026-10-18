@@ -1,0 +1,12 @@
+{
+  "author": "Hubitat Eight Sleep Project",
+  "gitHubUrl": "https://github.com/mateomanzari/hubitat-eight-sleep",
+  "packages": [
+    {
+      "name": "Eight Sleep Pod (Unofficial)",
+      "category": "Integrations",
+      "location": "https://raw.githubusercontent.com/mateomanzari/hubitat-eight-sleep/main/packageManifest.json",
+      "description": "Unofficial cloud control of Eight Sleep Pod temperature and side power from Hubitat."
+    }
+  ]
+}
