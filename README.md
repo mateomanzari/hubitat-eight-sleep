@@ -71,3 +71,11 @@ Commands accept -10 to +10 in 0.1 increments; the driver converts to API levels 
 ## Hubitat token security
 
 Hubitat's State Variables UI can show the cached bearer token to administrators. Do not share screenshots of that area or hub backups. Investigate moving token storage to a less visible mechanism, subject to Hubitat platform constraints, before a public release.
+
+## Hubitat Package Manager (experimental)
+
+`packageManifest.json` and `repository.json` provide HPM package metadata. **This repository is currently private:** the `raw.githubusercontent.com` URLs in these manifests are not publicly downloadable, so HPM installation/update checking cannot work from them yet. Make the source publicly readable or publish a separate public distribution repository before testing HPM installs. For an existing manually installed driver, investigate HPM's Match Up workflow after publication; do not assume an HPM install will automatically adopt the existing driver.
+
+## Cached token protection (v0.3.0)
+
+The driver now uses Hubitat's `encrypt()`/`decrypt()` methods to store the bearer token encrypted in `state.encryptedAccessToken`. It removes the legacy plaintext `state.accessToken` on subsequent API requests and when saving preferences. This is protection against casually exposing the bearer token in State Variables, **not a guarantee against hub administrators or compromised hub backups**. The password preference uses Hubitat's `password` input type. Test the upgraded driver on the hub before relying on it. Avoid copying state screenshots or logging secrets.
