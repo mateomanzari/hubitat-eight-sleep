@@ -2,9 +2,9 @@
   "packageName": "Eight Sleep Pod (Unofficial)",
   "minimumHEVersion": "2.2.0",
   "author": "Hubitat Eight Sleep Project",
-  "version": "0.3.0",
+  "version": "0.4.0-beta.1",
   "dateReleased": "2026-10-17",
-  "releaseNotes": "Initial experimental HPM packaging; app-scale temperature control and encrypted OAuth token cache.",
+  "releaseNotes": "Experimental side-aware awayOn/awayOff and away status; app-scale temperature and encrypted token storage.",
   "documentationLink": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "gitHubUrl": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "drivers": [
