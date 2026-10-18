@@ -1,0 +1,19 @@
+{
+  "packageName": "Eight Sleep Pod (Unofficial)",
+  "minimumHEVersion": "2.2.0",
+  "author": "Hubitat Eight Sleep Project",
+  "version": "0.3.0",
+  "dateReleased": "2026-10-17",
+  "releaseNotes": "Initial experimental HPM packaging; app-scale temperature control and encrypted OAuth token cache.",
+  "documentationLink": "https://github.com/mateomanzari/hubitat-eight-sleep",
+  "gitHubUrl": "https://github.com/mateomanzari/hubitat-eight-sleep",
+  "drivers": [
+    {
+      "id": "ef57f4d1-1297-4ee2-8797-a48ec7d8b902",
+      "name": "Eight Sleep Pod (Unofficial)",
+      "namespace": "community.eightsleep",
+      "location": "https://raw.githubusercontent.com/mateomanzari/hubitat-eight-sleep/main/drivers/EightSleepPod.groovy",
+      "required": true
+    }
+  ]
+}
