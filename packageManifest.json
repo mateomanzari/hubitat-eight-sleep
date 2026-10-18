@@ -2,9 +2,9 @@
   "packageName": "Eight Sleep Pod (Unofficial)",
   "minimumHEVersion": "2.2.0",
   "author": "Hubitat Eight Sleep Project",
-  "version": "0.4.0-beta.1",
+  "version": "0.4.1-beta.1",
   "dateReleased": "2026-10-17",
-  "releaseNotes": "Experimental side-aware awayOn/awayOff and away status; app-scale temperature and encrypted token storage.",
+  "releaseNotes": "Remove experimental Away commands after Eight Sleep returned HTTP 403. Temperature, side power, and encrypted token storage remain.",
   "documentationLink": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "gitHubUrl": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "drivers": [
