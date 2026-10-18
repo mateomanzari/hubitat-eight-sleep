@@ -2,7 +2,7 @@
 
 Native Hubitat integration for Eight Sleep Pod devices, initially targeting Pod 5 and Hubitat C-8.
 
-**Status:** Research / pre-release. No native driver has been validated on Hubitat yet.
+**Status:** Experimental. Tested on Hubitat C-8: OAuth login, left/right discovery, temperature changes, and side on/off commands work.
 
 ## Goal
 
@@ -55,3 +55,19 @@ Enter account credentials only in the Hubitat device preferences. Never commit p
 ## License
 
 No license has been selected. Do not copy large sections of upstream code without preserving applicable attribution and license terms.
+
+## Attribution
+
+This independent Hubitat Groovy driver is **not a fork or runtime dependency** of [eightctl](https://github.com/steipete/eightctl) by Peter Steinberger and contributors. Their MIT-licensed project is the principal technical reference for the unofficial Eight Sleep cloud API. We acknowledge and thank its maintainers. Upstream eightctl changes do not automatically affect this driver; Eight Sleep API changes may affect both.
+
+## Driver temperature scale
+
+Commands accept -10 to +10 in 0.1 increments; the driver converts to API levels by multiplying by ten. Status level attributes use the same scale. For example, `setSideLevel(left, -3)` sends API level -30. Side power commands remain separate.
+
+## Physical Pod button investigation
+
+**Not implemented.** The native Hubitat cloud driver currently has no known event stream for Pod 5 center-button presses, so it cannot yet remap single/double/triple presses. Do not claim gesture support without finding and testing a supported or unofficial event mechanism. Research button configuration APIs and device event transport first. A local-firmware replacement such as sleepypod is a separate, more invasive approach, not a dependency of this driver.
+
+## Hubitat token security
+
+Hubitat's State Variables UI can show the cached bearer token to administrators. Do not share screenshots of that area or hub backups. Investigate moving token storage to a less visible mechanism, subject to Hubitat platform constraints, before a public release.
