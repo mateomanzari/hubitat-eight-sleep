@@ -40,11 +40,20 @@ private void applyLevel(Number value) {
     }
     String side = targetSide()
     log.info "Eight Sleep voice child ${device.displayName}: set ${side} comfort level to ${value}"
-    parent.setSideLevel(side, value)
-    // Reflect requested value; subsequent parent refresh will reconcile actual state.
+    // Return to Alexa promptly. Coalesce rapid setpoint changes on this child.
+    state.pendingComfortLevel = value
+    runIn(1, "applyPendingComfortLevel", [overwrite: true])
     sendEvent(name: "heatingSetpoint", value: value)
     sendEvent(name: "thermostatSetpoint", value: value)
     sendEvent(name: "comfortLevel", value: value)
+}
+def applyPendingComfortLevel() {
+    Number value = state.pendingComfortLevel as BigDecimal
+    state.remove("pendingComfortLevel")
+    if (value == null) return
+    String side = targetSide()
+    log.info "Eight Sleep voice child ${device.displayName}: applying ${side} comfort level ${value}"
+    parent.setSideLevel(side, value)
 }
 def setHeatingSetpoint(Number value) { applyLevel(value) }
 def setCoolingSetpoint(Number value) { applyLevel(value) }
