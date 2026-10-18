@@ -1,6 +1,6 @@
 /*
  * Eight Sleep Pod (Unofficial) - Hubitat C-8 driver
- * Experimental v0.4.1-beta. No endorsement by Eight Sleep.
+ * Experimental v0.5.0-beta. No endorsement by Eight Sleep.
  * Reference: https://github.com/steipete/eightctl
  *
  * Credentials are entered in Hubitat device preferences, never in source.
@@ -35,6 +35,7 @@ metadata {
         input name: "password", type: "password", title: "Eight Sleep password", required: true
         input name: "defaultSide", type: "enum", title: "Side controlled by Switch/on/off and setLevel", options: ["left", "right", "solo", "both"], defaultValue: "left", required: true
         input name: "deviceIdOverride", type: "string", title: "Device ID (optional; leave blank for automatic discovery)", required: false
+        input name: "createVoiceChildren", type: "bool", title: "Create Alexa voice thermostat child devices (requires child driver)", defaultValue: false
         input name: "logEnable", type: "bool", title: "Enable diagnostic logs (no secrets)", defaultValue: false
     }
 }
@@ -188,10 +189,28 @@ def discover() {
         sendEvent(name: "availableSides", value: sides.keySet().sort().join(","))
         clearError()
         debugMsg("Discovered sides: ${sides.keySet().join(',')}")
+        syncVoiceChildren()
         refresh()
     } catch (Exception e) { reportError("Discovery failed: ${e.message}") }
 }
 
+private void syncVoiceChildren() {
+    if (!createVoiceChildren) return
+    List<String> targets = (state.sideUsers?.keySet() ?: []).sort() as List<String>
+    if (targets.containsAll(["left", "right"])) targets << "both"
+    targets.each { side ->
+        String dni = "${device.deviceNetworkId}-voice-${side}"
+        if (!getChildDevice(dni)) {
+            try {
+                addChildDevice("community.eightsleep", "Eight Sleep Voice Thermostat", dni,
+                    [name: "Bed ${side.capitalize()}", label: "Bed ${side.capitalize()}", isComponent: false,
+                     data: [side: side]])
+            } catch (Exception e) {
+                reportError("Could not create voice child ${side}: ${e.message}")
+            }
+        }
+    }
+}
 private List<String> selectedSides(String requested) {
     Map sides = state.sideUsers instanceof Map ? state.sideUsers : [:]
     if (!sides) throw new IllegalStateException("Run Discover first")
@@ -244,7 +263,15 @@ def refresh() {
             sendEvent(name: "${side}Mode", value: mode)
             if (status?.currentLevel != null) sendEvent(name: "${side}Level", value: ((status.currentLevel as BigDecimal) / 10).stripTrailingZeros())
             if (mode != "off" && mode != "unknown") anyOn = true
+            if (createVoiceChildren) {
+                def child = getChildDevice("${device.deviceNetworkId}-voice-${side}")
+                if (child) child.syncFromParent(status?.currentLevel != null ? (status.currentLevel as BigDecimal) / 10 : null, mode)
+            }
 
+        }
+        if (createVoiceChildren && sides.containsAll(["left", "right"])) {
+            def bothChild = getChildDevice("${device.deviceNetworkId}-voice-both")
+            if (bothChild) bothChild.syncFromParent(null, anyOn ? "smart" : "off")
         }
         sendEvent(name: "switch", value: anyOn ? "on" : "off")
         clearError()
