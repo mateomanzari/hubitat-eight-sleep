@@ -79,3 +79,15 @@ Hubitat's State Variables UI can show the cached bearer token to administrators.
 ## Cached token protection (v0.3.0)
 
 The driver now uses Hubitat's `encrypt()`/`decrypt()` methods to store the bearer token encrypted in `state.encryptedAccessToken`. It removes the legacy plaintext `state.accessToken` on subsequent API requests and when saving preferences. This is protection against casually exposing the bearer token in State Variables, **not a guarantee against hub administrators or compromised hub backups**. The password preference uses Hubitat's `password` input type. Test the upgraded driver on the hub before relying on it. Avoid copying state screenshots or logging secrets.
+
+## v0.4 beta: Away mode (unverified on physical Pod)
+
+`awayOn(side)` and `awayOff(side)` accept `left`, `right`, `solo`, or `both`. `refresh()` also retrieves `leftAway`, `rightAway`, and `soloAway` when the API responds. Away writes use the documented Eight Sleep `PUT /users/{id}/away-mode` endpoint; status uses `GET` of the same resource. Eight Sleep readback can lag behind writes. Test on one side first and verify in the official app. The additional Away status requests increase cloud API traffic on each refresh.
+
+### Not yet supported
+
+Changing the Pod's own bedtime schedule, controlling the Pod 5 hub light, and remapping physical mattress-cover buttons have **not** been implemented: their applicable writable API endpoints have not been verified. Hubitat Rule Machine can schedule the existing temperature/power commands independently of Eight Sleep's own bedtime settings.
+
+### Beta test procedure
+
+Keep your original driver source available. Replace the installed driver with the latest code, save, and test Refresh and the existing power/temperature commands first. Then run `awayOn(left)` (or the appropriate assigned side) and verify the official app indicates Away; run `awayOff(left)` to restore normal operation. Check Hubitat Logs and `lastError`. Never share credentials, tokens, or state dumps. Do not make the repository public until its complete history has been reviewed.
