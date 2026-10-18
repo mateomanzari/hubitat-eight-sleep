@@ -2,9 +2,9 @@
   "packageName": "Eight Sleep Pod (Unofficial)",
   "minimumHEVersion": "2.2.0",
   "author": "Hubitat Eight Sleep Project",
-  "version": "0.4.1-beta.1",
+  "version": "0.5.0-beta.1",
   "dateReleased": "2026-10-17",
-  "releaseNotes": "Remove experimental Away commands after Eight Sleep returned HTTP 403. Temperature, side power, and encrypted token storage remain.",
+  "releaseNotes": "Opt-in Alexa thermostat child devices for signed -10..+10 comfort setpoints; experimental, not yet tested on physical Hubitat/Alexa.",
   "documentationLink": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "gitHubUrl": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "drivers": [
@@ -13,6 +13,13 @@
       "name": "Eight Sleep Pod (Unofficial)",
       "namespace": "community.eightsleep",
       "location": "https://raw.githubusercontent.com/mateomanzari/hubitat-eight-sleep/main/drivers/EightSleepPod.groovy",
+      "required": true
+    },
+    {
+      "id": "f2033b2e-a9bc-4d71-ae42-6816a20978d5",
+      "name": "Eight Sleep Voice Thermostat",
+      "namespace": "community.eightsleep",
+      "location": "https://raw.githubusercontent.com/mateomanzari/hubitat-eight-sleep/main/drivers/EightSleepVoiceThermostat.groovy",
       "required": true
     }
   ]
