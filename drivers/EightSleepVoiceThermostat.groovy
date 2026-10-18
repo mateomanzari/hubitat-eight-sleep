@@ -10,9 +10,14 @@ metadata {
     }
 }
 private String targetSide() {
-    String side = device.getDataValue("side")?.trim()?.toLowerCase()
+    // Hubitat child data values can be unavailable in some device contexts.
+    // The parent creates a stable DNI ending in -voice-left/right/both/solo.
+    String dni = device.deviceNetworkId?.toString()?.toLowerCase()
+    String side = null
+    def match = (dni =~ /-voice-(left|right|solo|both)$/)
+    if (match.find()) side = match.group(1)
     if (!(side in ["left", "right", "solo", "both"])) {
-        throw new IllegalStateException("Voice child has invalid side assignment: ${side}")
+        throw new IllegalStateException("Cannot determine voice child side from device network ID")
     }
     return side
 }
