@@ -9,8 +9,19 @@ metadata {
         attribute "comfortLevel", "number"
     }
 }
+private String targetSide() {
+    String side = device.getDataValue("side")?.trim()?.toLowerCase()
+    if (!(side in ["left", "right", "solo", "both"])) {
+        throw new IllegalStateException("Voice child has invalid side assignment: ${side}")
+    }
+    return side
+}
 def installed() {
     sendEvent(name: "thermostatMode", value: "heat")
+    if (device.currentValue("heatingSetpoint") == null) {
+        sendEvent(name: "heatingSetpoint", value: 0)
+        sendEvent(name: "thermostatSetpoint", value: 0)
+    }
     sendEvent(name: "thermostatOperatingState", value: "idle")
     sendEvent(name: "thermostatFanMode", value: "auto")
     sendEvent(name: "supportedThermostatModes", value: groovy.json.JsonOutput.toJson(["heat", "off"]))
@@ -22,7 +33,9 @@ private void applyLevel(Number value) {
         log.warn "Comfort setpoint must be between -10 and 10"
         return
     }
-    parent.setSideLevel(device.getDataValue("side"), value)
+    String side = targetSide()
+    log.info "Eight Sleep voice child ${device.displayName}: set ${side} comfort level to ${value}"
+    parent.setSideLevel(side, value)
     // Reflect requested value; subsequent parent refresh will reconcile actual state.
     sendEvent(name: "heatingSetpoint", value: value)
     sendEvent(name: "thermostatSetpoint", value: value)
@@ -35,8 +48,8 @@ def setThermostatMode(String mode) {
     if (mode == "off") off()
     else if (mode == "heat" || mode == "auto") heat()
 }
-def heat() { parent.sideOn(device.getDataValue("side")); sendEvent(name:"thermostatMode",value:"heat") }
-def off() { parent.sideOff(device.getDataValue("side")); sendEvent(name:"thermostatMode",value:"off") }
+def heat() { parent.sideOn(targetSide()); sendEvent(name:"thermostatMode",value:"heat") }
+def off() { parent.sideOff(targetSide()); sendEvent(name:"thermostatMode",value:"off") }
 def auto() { heat() }
 def cool() { heat() }
 def emergencyHeat() { heat() }
