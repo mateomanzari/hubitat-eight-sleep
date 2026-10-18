@@ -62,8 +62,26 @@ def setThermostatMode(String mode) {
     if (mode == "off") off()
     else if (mode == "heat" || mode == "auto") heat()
 }
-def heat() { parent.sideOn(targetSide()); sendEvent(name:"thermostatMode",value:"heat") }
-def off() { parent.sideOff(targetSide()); sendEvent(name:"thermostatMode",value:"off") }
+def heat() {
+    sendEvent(name:"thermostatMode",value:"heat")
+    state.pendingPower = "on"
+    runIn(1, "applyPendingPower", [overwrite:true])
+}
+def off() {
+    sendEvent(name:"thermostatMode",value:"off")
+    state.pendingPower = "off"
+    runIn(1, "applyPendingPower", [overwrite:true])
+    runIn(5, "restoreAlexaThermostatMode", [overwrite:true])
+}
+def applyPendingPower() {
+    String action = state.pendingPower
+    state.remove("pendingPower")
+    if (action == "off") parent.sideOff(targetSide())
+    else if (action == "on") parent.sideOn(targetSide())
+}
+def restoreAlexaThermostatMode() {
+    sendEvent(name:"thermostatMode",value:"heat")
+}
 def auto() { heat() }
 def cool() { heat() }
 def emergencyHeat() { heat() }
@@ -78,5 +96,5 @@ def syncFromParent(Number level, String mode) {
         sendEvent(name:"thermostatSetpoint",value:level)
         sendEvent(name:"comfortLevel",value:level)
     }
-    sendEvent(name:"thermostatMode",value:mode == "off" ? "off" : "heat")
+    sendEvent(name:"thermostatMode",value:"heat")
 }
