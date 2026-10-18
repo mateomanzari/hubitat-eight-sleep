@@ -1,6 +1,6 @@
 /*
  * Eight Sleep Pod (Unofficial) - Hubitat C-8 driver
- * Experimental v0.1.0. No endorsement by Eight Sleep.
+ * Experimental v0.2.0. No endorsement by Eight Sleep.
  * Reference: https://github.com/steipete/eightctl
  *
  * Credentials are entered in Hubitat device preferences, never in source.
@@ -17,8 +17,8 @@ metadata {
         capability "Switch"
         capability "Refresh"
         command "discover"
-        command "setLevel", [[name: "Level (-100 to 100)", type: "NUMBER"]]
-        command "setSideLevel", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]], [name: "Level (-100 to 100)", type: "NUMBER"]]
+        command "setLevel", [[name: "Level (-10 to 10)", type: "NUMBER"]]
+        command "setSideLevel", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]], [name: "Level (-10 to 10)", type: "NUMBER"]]
         command "sideOn", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]]]
         command "sideOff", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]]]
         attribute "leftMode", "string"
@@ -213,12 +213,12 @@ def sideOff(String side) { runPower(side, false) }
 def setLevel(Number level) { setSideLevel(defaultSide, level) }
 def setSideLevel(String side, Number level) {
     try {
-        if (level == null || level.intValue() < -100 || level.intValue() > 100 || level.doubleValue() != level.intValue()) {
-            throw new IllegalArgumentException("Level must be an integer from -100 to 100")
+        if (level == null || level.doubleValue() < -10 || level.doubleValue() > 10 || (level.doubleValue() * 10) != Math.round(level.doubleValue() * 10)) {
+            throw new IllegalArgumentException("Level must be -10 to +10 in 0.1 increments")
         }
         selectedSides(side).each { selected ->
             writeState(selected, "smart")
-            api("PUT", "${APP_API}/users/${state.sideUsers[selected]}/temperature", [currentLevel: level.intValue()])
+            api("PUT", "${APP_API}/users/${state.sideUsers[selected]}/temperature", [currentLevel: Math.round(level.doubleValue() * 10) as Integer])
         }
         clearError()
         refresh()
@@ -234,7 +234,7 @@ def refresh() {
             Map status = api("GET", "${APP_API}/users/${userId}/temperature") as Map
             String mode = status?.currentState?.type?.toString() ?: "unknown"
             sendEvent(name: "${side}Mode", value: mode)
-            if (status?.currentLevel != null) sendEvent(name: "${side}Level", value: status.currentLevel as Integer)
+            if (status?.currentLevel != null) sendEvent(name: "${side}Level", value: ((status.currentLevel as BigDecimal) / 10).stripTrailingZeros())
             if (mode != "off" && mode != "unknown") anyOn = true
         }
         sendEvent(name: "switch", value: anyOn ? "on" : "off")
