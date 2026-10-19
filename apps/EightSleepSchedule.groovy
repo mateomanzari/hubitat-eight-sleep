@@ -117,6 +117,8 @@ def startSchedule(evt = null) {
     finally { if (startSwitch.currentValue("switch") == "on") startSwitch.off() }
 }
 def stopSchedule(evt = null) {
+    // Only an explicit stop-switch event powers off the bed.
+    boolean turnOff = (evt != null && evt.name == "switch" && evt.value == "on")
     state.active = false
     state.remove("startAt")
     state.remove("lastStage")
@@ -124,6 +126,10 @@ def stopSchedule(evt = null) {
     state.remove("mismatchCount")
     unschedule("checkManual")
     unschedule("runStage")
+    if (turnOff) {
+        try { pod.sideOff(targetSide) }
+        catch (Exception e) { log.error "Could not turn off ${targetSide}: ${e.message}" }
+    }
     if (stopSwitch && stopSwitch.currentValue("switch") == "on") stopSwitch.off()
 }
 def runStage() {
