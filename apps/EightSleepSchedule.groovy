@@ -173,6 +173,13 @@ def checkManual() {
     }
     if (state.active) runIn(Math.max(120, ((pollMinutes ?: "3") as int)*60), "checkManual", [overwrite:true])
 }
+private boolean nearStageBoundary() {
+    if (!state.startAt) return false
+    long elapsed = now() - (state.startAt as long)
+    // Events arriving around a scheduled transition may report the previous
+    // setpoint before the API write has completed. Do not call them overrides.
+    return parseStages().any { Math.abs(elapsed - (it.minute as long) * 60000L) < 20000L }
+}
 def observedLevel(evt) {
     if (!state.active || state.expectedLevel == null) return
     try {
@@ -183,7 +190,7 @@ def observedLevel(evt) {
             return
         }
         // Ignore stale status immediately after the app issues its own command.
-        if (now() - ((state.lastWriteAt ?: 0L) as long) < 45000L) return
+        if (nearStageBoundary() || now() - ((state.lastWriteAt ?: 0L) as long) < 90000L) return
         state.mismatchCount = 0
         if (resumeAfterManual == false) {
             log.info "Manual temperature adjustment detected; stopping ${targetSide} schedule"
