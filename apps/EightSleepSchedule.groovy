@@ -14,7 +14,7 @@ def mainPage() {
     dynamicPage(name: "mainPage", title: "Eight Sleep Schedule", install: true, uninstall: true) {
         section("Bed") {
             input "pod", "capability.actuator", title: "Eight Sleep Pod parent device", required: true, multiple: false
-            input "targetSide", "enum", title: "Side", options: ["left","right","solo","both"], defaultValue: "both", required: true
+            input "targetSide", "enum", title: "Side (install one app per sleeper)", options: ["left","right","solo"], required: true, required: true
         }
         section("Timing") {
             input "relativeTiming", "bool", title: "Relative timing (otherwise fixed clock times)", defaultValue: true
@@ -25,7 +25,8 @@ def mainPage() {
         }
         section("Manual adjustments") {
             input "resumeAfterManual", "bool", title: "Resume schedule after manual adjustment", defaultValue: true
-            paragraph "A manual adjustment can be detected through the parent driver's level events. The app checks for changes after each stage; Alexa commands may not always produce distinguishable events."
+            input "pollMinutes", "enum", title: "Check for external adjustments every", options: ["2":"2 minutes","3":"3 minutes","5":"5 minutes"], defaultValue: "3"
+            paragraph "When enabled, manual changes hold until the next scheduled stage. When disabled, manual changes cancel this side\'s schedule."
         }
         section("Triggers") {
             input "startSwitch", "capability.switch", title: "Virtual switch to start schedule", required: true
@@ -38,7 +39,9 @@ def updated() { unschedule(); unsubscribe(); initialize() }
 def initialize() {
     subscribe(startSwitch, "switch.on", startSchedule)
     if (stopSwitch) subscribe(stopSwitch, "switch.on", stopSchedule)
-    if (state.startAt) runStage()
+    subscribe(pod, "${targetSide}Level", observedLevel)
+    subscribe(pod, "${targetSide}Mode", observedMode)
+    if (state.startAt) { runStage(); runIn(90, "checkManual", [overwrite:true]) }
 }
 private List<Map> parseStages() {
     int length = (duration ?: 420) as int
@@ -76,8 +79,12 @@ def startSchedule(evt = null) {
         unschedule("runStage")
         state.startAt = relativeTiming == false ? clockAnchor() : now()
         state.lastStage = -1
+        state.expectedLevel = null
+        state.lastWriteAt = 0L
+        state.mismatchCount = 0
         state.active = true
         runStage()
+        runIn(90, "checkManual", [overwrite:true])
     } catch (Exception e) { log.error "Schedule start failed: ${e.message}" }
     finally { if (startSwitch.currentValue("switch") == "on") startSwitch.off() }
 }
@@ -85,6 +92,9 @@ def stopSchedule(evt = null) {
     state.active = false
     state.remove("startAt")
     state.remove("lastStage")
+    state.remove("expectedLevel")
+    state.remove("mismatchCount")
+    unschedule("checkManual")
     unschedule("runStage")
     if (stopSwitch && stopSwitch.currentValue("switch") == "on") stopSwitch.off()
 }
@@ -101,18 +111,68 @@ def runStage() {
         }
         if (elapsed >= total) {
             stopSchedule()
-            if (endOff != false) pod.sideOff(targetSide ?: "both")
+            if (endOff != false) pod.sideOff(targetSide)
             return
         }
         List<Map> profile = parseStages()
         int current = -1
         for (int i=0;i<profile.size();i++) if (elapsed >= profile[i].minute*60000L) current=i
         if (current >= 0 && state.lastStage != current) {
-            pod.setSideLevel(targetSide ?: "both", profile[current].level)
+            state.expectedLevel = profile[current].level.toString()
+            state.lastWriteAt = now()
+            state.mismatchCount = 0
+            pod.setSideLevel(targetSide, profile[current].level)
             state.lastStage = current
         }
         long nextAt = start + total
         if (current+1 < profile.size()) nextAt = Math.min(nextAt,start+profile[current+1].minute*60000L)
         runIn(Math.max(1,Math.ceil((nextAt-now())/1000.0) as int),"runStage",[overwrite:true])
     } catch (Exception e) { log.error "Schedule stage failed: ${e.message}" }
+}
+
+/*
+ * One installed app instance controls one side. The parent driver remains
+ * unchanged. Polling refreshes cloud state and receives level/mode events.
+ * A manual adjustment never affects the other side's app instance.
+ */
+def checkManual() {
+    if (!state.active || !state.startAt) return
+    try {
+        pod.refresh()
+        // Events are delivered by refresh; next check stays independent of stages.
+    } catch (Exception e) {
+        log.warn "Sleep schedule poll failed: ${e.class.simpleName}"
+    }
+    if (state.active) runIn(Math.max(120, ((pollMinutes ?: "3") as int)*60), "checkManual", [overwrite:true])
+}
+def observedLevel(evt) {
+    if (!state.active || state.expectedLevel == null) return
+    try {
+        BigDecimal actual = new BigDecimal(evt.value.toString())
+        BigDecimal expected = new BigDecimal(state.expectedLevel.toString())
+        if (actual.compareTo(expected) == 0) {
+            state.mismatchCount = 0
+            return
+        }
+        // Ignore stale status immediately after the app issues its own command.
+        if (now() - ((state.lastWriteAt ?: 0L) as long) < 45000L) return
+        state.mismatchCount = ((state.mismatchCount ?: 0) as int) + 1
+        if (state.mismatchCount < 2) return
+        state.mismatchCount = 0
+        if (resumeAfterManual == false) {
+            log.info "Manual temperature adjustment detected; stopping ${targetSide} schedule"
+            stopSchedule()
+        } else {
+            // Hold manual level until the next stage. No forced correction.
+            state.expectedLevel = actual.toString()
+            log.info "Manual temperature adjustment detected; holding until next stage"
+        }
+    } catch (Exception e) { log.warn "Unable to interpret temperature update: ${e.class.simpleName}" }
+}
+def observedMode(evt) {
+    if (!state.active || evt.value != "off") return
+    if (now() - ((state.lastWriteAt ?: 0L) as long) < 45000L) return
+    // A deliberate power-off always cancels this side's schedule.
+    log.info "Bed side switched off; stopping ${targetSide} schedule"
+    stopSchedule()
 }
