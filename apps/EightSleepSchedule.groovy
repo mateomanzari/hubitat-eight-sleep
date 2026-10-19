@@ -19,8 +19,21 @@ def mainPage() {
         section("Timing") {
             input "relativeTiming", "bool", title: "Relative timing (otherwise fixed clock times)", defaultValue: true
             input "fixedStart", "time", title: "Fixed start time", required: false
-            input "duration", "number", title: "Duration (minutes)", defaultValue: 420, required: true
-            input "stages", "text", title: "Minute=level stages", defaultValue: "0=-2,60=-3,180=-2,240=-1,300=0,360=1", required: true
+            paragraph "Configure up to six stages. Each duration is how long the bed stays at that temperature."
+            (1..6).each { n ->
+                input "stage${n}Enabled", "bool", title: "Enable stage ${n}", defaultValue: n <= 6, submitOnChange: true
+                if (settings["stage${n}Enabled"] != false) {
+                    input "stage${n}Level", "decimal", title: "Stage ${n}: temperature (-10 to +10)", defaultValue: [-2,-3,-2,-1,0,1][n-1], required: true
+                    input "stage${n}Hours", "number", title: "Stage ${n}: hours", defaultValue: [1,2,1,1,1,1][n-1], required: true
+                    input "stage${n}Minutes", "number", title: "Stage ${n}: minutes (0-59)", defaultValue: 0, required: true
+                }
+            }
+            try {
+                int total = totalMinutes()
+                paragraph "Total scheduled duration: ${(int)(total / 60)} hour(s), ${total % 60} minute(s)"
+            } catch (Exception e) {
+                paragraph "Check stage values: ${e.message}"
+            }
             input "endOff", "bool", title: "Turn bed off at end", defaultValue: true
         }
         section("Manual adjustments") {
@@ -44,20 +57,35 @@ def initialize() {
     if (state.startAt) { runStage(); runIn(90, "checkManual", [overwrite:true]) }
 }
 private List<Map> parseStages() {
-    int length = (duration ?: 420) as int
-    if (length < 1 || length > 1440) throw new IllegalArgumentException("Duration must be 1-1440 minutes")
-    List<Map> result = []
-    stages.split(",").each { token ->
-        String[] p = token.trim().split("=", -1)
-        if (p.size() != 2) throw new IllegalArgumentException("Use minute=level")
-        int minute = p[0].trim().toInteger()
-        BigDecimal level = new BigDecimal(p[1].trim())
-        if (minute < 0 || minute >= length || level < -10 || level > 10 || level.multiply(10).stripTrailingZeros().scale() > 0) throw new IllegalArgumentException("Invalid stage")
-        if (result.any { it.minute == minute }) throw new IllegalArgumentException("Duplicate minute")
-        result << [minute:minute,level:level]
+    List<Map> profile = []
+    int offset = 0
+    (1..6).each { n ->
+        if (settings["stage${n}Enabled"] == false) return
+        BigDecimal level = new BigDecimal((settings["stage${n}Level"] != null ? settings["stage${n}Level"] : [-2,-3,-2,-1,0,1][n-1]).toString())
+        int hours = (settings["stage${n}Hours"] != null ? settings["stage${n}Hours"] : [1,2,1,1,1,1][n-1]) as int
+        int minutes = (settings["stage${n}Minutes"] != null ? settings["stage${n}Minutes"] : 0) as int
+        if (level < -10 || level > 10 || level.multiply(10).stripTrailingZeros().scale() > 0)
+            throw new IllegalArgumentException("Stage ${n} temperature must be -10 to +10 in 0.1 increments")
+        if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59 || hours * 60 + minutes <= 0)
+            throw new IllegalArgumentException("Stage ${n} needs a positive duration (minutes 0-59)")
+        profile << [minute: offset, level: level]
+        offset += hours * 60 + minutes
     }
-    if (!result.any { it.minute == 0 }) throw new IllegalArgumentException("Stage at minute 0 required")
-    result.sort { it.minute }
+    if (!profile) throw new IllegalArgumentException("Enable at least one stage")
+    if (offset > 1440) throw new IllegalArgumentException("Total duration cannot exceed 24 hours")
+    return profile
+}
+private int totalMinutes() {
+    List<Map> profile = parseStages()
+    int minutes = 0
+    (1..6).each { n ->
+        if (settings["stage${n}Enabled"] != false) {
+            int h = (settings["stage${n}Hours"] != null ? settings["stage${n}Hours"] : [1,2,1,1,1,1][n-1]) as int
+            int m = (settings["stage${n}Minutes"] != null ? settings["stage${n}Minutes"] : 0) as int
+            minutes += h * 60 + m
+        }
+    }
+    return minutes
 }
 private long clockAnchor() {
     if (!fixedStart) throw new IllegalArgumentException("Set a fixed start time")
@@ -70,7 +98,7 @@ private long clockAnchor() {
     c.set(Calendar.SECOND, 0)
     c.set(Calendar.MILLISECOND, 0)
     if (c.timeInMillis > now()) c.add(Calendar.DATE, -1)
-    if (now() >= c.timeInMillis + ((duration ?: 420) as long)*60000L) c.add(Calendar.DATE, 1)
+    if (now() >= c.timeInMillis + ((totalMinutes()) as long)*60000L) c.add(Calendar.DATE, 1)
     c.timeInMillis
 }
 def startSchedule(evt = null) {
@@ -104,7 +132,7 @@ def runStage() {
     try {
         long start = state.startAt as long
         long elapsed = now() - start
-        long total = ((duration ?: 420) as long)*60000L
+        long total = ((totalMinutes()) as long)*60000L
         if (elapsed < 0) {
             runIn(Math.max(1,Math.ceil(-elapsed/1000.0) as int),"runStage",[overwrite:true])
             return
