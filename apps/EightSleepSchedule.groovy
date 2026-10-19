@@ -156,8 +156,6 @@ def observedLevel(evt) {
         }
         // Ignore stale status immediately after the app issues its own command.
         if (now() - ((state.lastWriteAt ?: 0L) as long) < 45000L) return
-        state.mismatchCount = ((state.mismatchCount ?: 0) as int) + 1
-        if (state.mismatchCount < 2) return
         state.mismatchCount = 0
         if (resumeAfterManual == false) {
             log.info "Manual temperature adjustment detected; stopping ${targetSide} schedule"
