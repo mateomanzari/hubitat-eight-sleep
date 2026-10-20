@@ -12,6 +12,9 @@ preferences {
 }
 def mainPage() {
     dynamicPage(name: "mainPage", title: "Eight Sleep Schedule", install: true, uninstall: true) {
+        section("Schedule name") {
+            label title: "App Name", required: true, defaultValue: "Eight Sleep Schedule"
+        }
         section("Bed") {
             input "pod", "capability.actuator", title: "Eight Sleep Pod parent device", required: true, multiple: false
             input "targetSide", "enum", title: "Side (install one app per sleeper)", options: ["left","right","solo"], required: true
