@@ -34,7 +34,13 @@ Relative timing starts when the start switch is triggered. Fixed timing uses the
 
 ## Hubitat Package Manager
 
-Package metadata is provided in repository.json and packageManifest.json. Manual installation is the validated approach. HPM installation and update behavior have not been tested; raw URLs require public repository access.
+HPM can load the public package manifest and display the optional scheduler. Full installation and update behavior remain unverified.
+
+1. Open Hubitat Package Manager → Install → From a URL.
+2. Enter `https://raw.githubusercontent.com/mateomanzari/hubitat-eight-sleep/main/packageManifest.json`.
+3. Select Eight Sleep Schedule if desired and follow the prompts. Then configure the parent device and optional components as described above.
+
+If you already installed manually, avoid duplicate code installations. Match Up has not yet been validated. Manual installation remains the tested approach.
 
 ## Limitations and security
 
