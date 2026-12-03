@@ -2,9 +2,9 @@
   "packageName": "Eight Sleep Pod (Unofficial)",
   "minimumHEVersion": "2.2.0",
   "author": "Hubitat Eight Sleep Project",
-  "version": "0.5.0-beta.1",
-  "dateReleased": "2026-10-17",
-  "releaseNotes": "Opt-in Alexa thermostat child devices for signed -10..+10 comfort setpoints; experimental, not yet tested on physical Hubitat/Alexa.",
+  "version": "0.6.0-beta.1",
+  "dateReleased": "2026-12-03",
+  "releaseNotes": "Adds optional six-stage per-side scheduler, named instances, virtual start/stop switches and manual override handling. HPM installation not yet validated.",
   "documentationLink": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "gitHubUrl": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "drivers": [
@@ -21,6 +21,16 @@
       "namespace": "community.eightsleep",
       "location": "https://raw.githubusercontent.com/mateomanzari/hubitat-eight-sleep/main/drivers/EightSleepVoiceThermostat.groovy",
       "required": true
+    }
+  ],
+  "apps": [
+    {
+      "id": "c2b4c63a-53ea-4f2d-9d86-15a781a42e30",
+      "name": "Eight Sleep Schedule",
+      "namespace": "community.eightsleep",
+      "location": "https://raw.githubusercontent.com/mateomanzari/hubitat-eight-sleep/main/apps/EightSleepSchedule.groovy",
+      "required": false,
+      "oauth": false
     }
   ]
 }
