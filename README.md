@@ -56,6 +56,10 @@ If you already installed manually, avoid duplicate code installations. Match Up 
 
 Personal project shared as-is, without a commitment to individual support, feature requests or ongoing maintenance. Community contributions are welcome. Not affiliated with Eight Sleep or Hubitat.
 
+## Buy me a coffee
+
+If this integration has been useful to you and you'd like to buy me a coffee, you can do so via [Venmo (@MauiMateo)](https://venmo.com/u/MauiMateo). Completely optional and always appreciated.
+
 ## Attribution
 
 The MIT-licensed [eightctl](https://github.com/steipete/eightctl) project by Peter Steinberger and contributors served as the principal technical reference for the unofficial API. This independent Groovy integration is not a fork or runtime dependency.
