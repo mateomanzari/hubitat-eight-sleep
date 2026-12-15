@@ -1,6 +1,6 @@
 /*
  * Eight Sleep Pod (Unofficial) - Hubitat C-8 driver
- * Experimental v0.6.2-beta.1. No endorsement by Eight Sleep.
+ * Experimental v0.6.2-beta.2. No endorsement by Eight Sleep.
  * Reference: https://github.com/steipete/eightctl
  *
  * Credentials are entered in Hubitat device preferences, never in source.
@@ -18,6 +18,10 @@ metadata {
         capability "Refresh"
         capability "Initialize"
         command "testPresenceStream"
+        command "startBedMonitoring"
+        attribute "bedOccupancy", "enum", ["unknown", "occupied", "vacant"]
+        attribute "quickBedOccupancy", "enum", ["unknown", "occupied", "vacant"]
+        attribute "extendedBedOccupancy", "enum", ["unknown", "occupied", "vacant"]
         command "stopPresenceStream"
         attribute "presenceStreamStatus", "string"
         attribute "presenceProbeResult", "string"
@@ -54,6 +58,16 @@ metadata {
         attribute "lastError", "string"
     }
     preferences {
+        input name: "enableBedMonitoring", type: "bool", title: "Experimental: enable confirmed whole-bed occupancy", defaultValue: false
+        input name: "enableQuickOccupancy", type: "bool", title: "Experimental: enable quick occupancy (may false trigger)", defaultValue: false
+        input name: "restrictBedHours", type: "bool", title: "Restrict occupancy monitoring to specified hours", defaultValue: true
+        input name: "bedStartTime", type: "time", title: "Monitoring start (default 8 PM)"
+        input name: "bedEndTime", type: "time", title: "Monitoring end (default 9 AM)"
+        input name: "quickEntrySeconds", type: "number", title: "Quick entry seconds (1-30)", range: "1..30", defaultValue: 2
+        input name: "quickExitSeconds", type: "number", title: "Quick exit seconds (1-60)", range: "1..60", defaultValue: 2
+        input name: "confirmedEntrySeconds", type: "number", title: "Confirmed entry active seconds in rolling window (5-120)", range: "5..120", defaultValue: 30
+        input name: "confirmedExitSeconds", type: "number", title: "Confirmed vacancy seconds (5-300)", range: "5..300", defaultValue: 60
+        input name: "extendedExitMinutes", type: "number", title: "Extended vacancy minutes (1-30)", range: "1..30", defaultValue: 5
         input name: "enablePresenceProbe", type: "bool", title: "Experimental: allow manual 60-second bed sensor stream test", defaultValue: false
         input name: "ambientPolling", type: "bool", title: "Experimental: poll sleep-session temperatures every 15 minutes", defaultValue: false
         input name: "email", type: "string", title: "Eight Sleep account email", required: true
@@ -86,8 +100,9 @@ def updated() {
     if (email && password) {
         discover()
     }
+    configureBedMonitoring()
 }
-def initialize() { stopPresenceStream(); discover() }
+def initialize() { stopPresenceStream(); discover(); configureBedMonitoring() }
 
 private void reportError(String msg) {
     log.warn "Eight Sleep: ${msg}"
@@ -426,21 +441,68 @@ private void publishMeasuredTemperature(String prefix, String attributeName, Map
     }
 }
 
-// Bounded transport probe only. No occupancy inference, raw sample storage or automation.
-def testPresenceStream() {
-    if (!enablePresenceProbe) {
-        sendEvent(name: "presenceStreamStatus", value: "disabled")
+// Experimental whole-bed occupancy. Volatile derived activity only, never raw samples.
+@Field static Map bedRuntime = [:]
+
+private boolean monitoringEnabled() { enableBedMonitoring == true || enableQuickOccupancy == true }
+
+private boolean withinBedHours() {
+    if (restrictBedHours == false) return true
+    def tz = location.timeZone ?: TimeZone.getTimeZone("UTC")
+    int current = new Date(now()).format("HHmm", tz) as Integer
+    int start = bedStartTime ? (toDateTime(bedStartTime).format("HHmm", tz) as Integer) : 2000
+    int end = bedEndTime ? (toDateTime(bedEndTime).format("HHmm", tz) as Integer) : 900
+    return start == end || (start < end ? current >= start && current < end : current >= start || current < end)
+}
+
+private void occupancyEvent(String name, String value) {
+    if (device.currentValue(name) != value) sendEvent(name: name, value: value)
+}
+
+private void unknownOccupancy() {
+    ["bedOccupancy", "quickBedOccupancy", "extendedBedOccupancy"].each { occupancyEvent(it, "unknown") }
+}
+
+private void configureBedMonitoring() {
+    if (monitoringEnabled()) {
+        runEvery1Minute("bedMonitoringTick")
+        bedMonitoringTick()
+    }
+}
+
+def startBedMonitoring() {
+    if (!monitoringEnabled() || !withinBedHours()) return
+    if (state.presenceProbeActive == true) stopPresenceStream()
+    openBedStream(false)
+}
+
+def bedMonitoringTick() {
+    if (!monitoringEnabled() || !withinBedHours()) {
+        if (state.presenceProbeActive == true && state.bedStreamMode == "monitor") stopPresenceStream()
         return
     }
+    if (state.presenceProbeActive != true) startBedMonitoring()
+}
+
+def testPresenceStream() {
+    if (!enablePresenceProbe) return
     stopPresenceStream()
+    openBedStream(true)
+}
+
+private void openBedStream(boolean probe) {
+    if (state.presenceProbeActive == true) return
     try {
         if (!state.deviceId) discover()
         if (!state.deviceId) throw new IllegalStateException("No device")
         if (!state.encryptedAccessToken || now() >= ((state.tokenExpiresAt ?: 0L) as Long)) authenticate()
+        bedRuntime[device.id.toString()] = [opened: now(), last: 0L, history: [], activeRun: 0, quietRun: 0]
+        state.bedStreamMode = probe ? "probe" : "monitor"
         state.presenceProbeActive = true
-        sendEvent(name: "presenceProbeResult", value: "Waiting for valid NDJSON")
-        sendEvent(name: "presenceStreamStatus", value: "connecting")
-        runIn(60, "stopPresenceStream")
+        occupancyEvent("presenceProbeResult", "Waiting for valid NDJSON")
+        occupancyEvent("presenceStreamStatus", "connecting")
+        if (probe) runIn(60, "stopPresenceStream")
+        else runIn(10, "bedStreamWatchdog")
         String id = URLEncoder.encode(state.deviceId.toString(), "UTF-8")
         interfaces.eventStream.connect("${APP_API}/devices/${id}/live", [
             headers: [Authorization: "Bearer ${decrypt(state.encryptedAccessToken.toString())}", Accept: "application/x-ndjson"],
@@ -448,7 +510,7 @@ def testPresenceStream() {
         ])
     } catch (Exception ignored) {
         stopPresenceStream()
-        sendEvent(name: "presenceStreamStatus", value: "connection failed")
+        occupancyEvent("presenceStreamStatus", "connection failed")
     }
 }
 
@@ -456,24 +518,70 @@ def stopPresenceStream() {
     boolean wasActive = state.presenceProbeActive == true
     state.presenceProbeActive = false
     unschedule("stopPresenceStream")
+    unschedule("bedStreamWatchdog")
+    bedRuntime.remove(device.id.toString())
     if (wasActive) {
         try { interfaces.eventStream.close() } catch (Exception ignored) {}
     }
-    sendEvent(name: "presenceStreamStatus", value: enablePresenceProbe ? "stopped" : "disabled")
+    unknownOccupancy()
+    occupancyEvent("presenceStreamStatus", (enablePresenceProbe || monitoringEnabled()) ? "stopped" : "disabled")
+}
+
+def bedStreamWatchdog() {
+    if (state.presenceProbeActive != true || state.bedStreamMode != "monitor") return
+    Map r = bedRuntime[device.id.toString()]
+    if (!r || now() - ((r.last ?: r.opened) as Long) >= 30000L || !withinBedHours()) {
+        stopPresenceStream()
+        occupancyEvent("presenceStreamStatus", "stale or outside hours")
+        return
+    }
+    runIn(10, "bedStreamWatchdog")
 }
 
 def parse(String message) {
-    if (!enablePresenceProbe || state.presenceProbeActive != true || !message) return
-    // Only inspect until the first valid frame; never log or persist incoming samples.
-    if (device.currentValue("presenceProbeResult") == "Valid piezo NDJSON received") return
+    if (state.presenceProbeActive != true || !message) return
     message.readLines().each { line ->
         try {
             def frame = new groovy.json.JsonSlurper().parseText(line.trim())
             if (frame instanceof Map && frame.type == "piezo" && frame.timestamp && frame.samples instanceof List && frame.samples.size() == 10 && frame.samples.every { it instanceof Number }) {
-                sendEvent(name: "presenceProbeResult", value: "Valid piezo NDJSON received")
-                sendEvent(name: "presenceStreamStatus", value: "receiving")
+                occupancyEvent("presenceProbeResult", "Valid piezo NDJSON received")
+                occupancyEvent("presenceStreamStatus", "receiving")
+                if (state.bedStreamMode == "monitor" && monitoringEnabled()) {
+                    long stamp = java.time.OffsetDateTime.parse(frame.timestamp.toString()).toInstant().toEpochMilli()
+                    if (stamp <= now() + 5000L && stamp >= now() - 15000L) analyzeBedActivity(stamp, frame.samples.any { Math.abs(it.doubleValue()) > 0.05d })
+                }
             }
         } catch (Exception ignored) {}
+    }
+}
+
+private void analyzeBedActivity(long stamp, boolean active) {
+    Map r = bedRuntime[device.id.toString()]
+    if (!r) return
+    long second = (stamp / 1000L) as Long
+    if (r.second != null && second <= (r.second as Long)) return
+    if (r.second != null && second - (r.second as Long) > 1L) {
+        r.history = []; r.activeRun = 0; r.quietRun = 0
+        unknownOccupancy()
+    }
+    r.second = second
+    r.last = now()
+    r.activeRun = active ? (r.activeRun as Integer) + 1 : 0
+    r.quietRun = active ? 0 : (r.quietRun as Integer) + 1
+    int entry = (confirmedEntrySeconds ?: 30) as Integer
+    int window = Math.max(60, entry)
+    r.history.add(active)
+    while (r.history.size() > window) r.history.remove(0)
+    if (enableQuickOccupancy) {
+        if (r.activeRun >= ((quickEntrySeconds ?: 2) as Integer)) occupancyEvent("quickBedOccupancy", "occupied")
+        else if (r.quietRun >= ((quickExitSeconds ?: 2) as Integer)) occupancyEvent("quickBedOccupancy", "vacant")
+    }
+    if (enableBedMonitoring) {
+        int count = r.history.count { it == true }
+        if (count >= entry && active) occupancyEvent("bedOccupancy", "occupied")
+        else if (r.quietRun >= ((confirmedExitSeconds ?: 60) as Integer)) occupancyEvent("bedOccupancy", "vacant")
+        if (device.currentValue("bedOccupancy") == "occupied" && active) occupancyEvent("extendedBedOccupancy", "occupied")
+        else if (r.quietRun >= ((extendedExitMinutes ?: 5) as Integer) * 60) occupancyEvent("extendedBedOccupancy", "vacant")
     }
 }
 
@@ -482,6 +590,6 @@ def eventStreamStatus(String message) {
     String status = (message ?: "").toLowerCase()
     if (status.contains("error") || status.contains("closed") || status.contains("disconnect")) {
         stopPresenceStream()
-        sendEvent(name: "presenceStreamStatus", value: "stream ended or failed")
+        occupancyEvent("presenceStreamStatus", "stream ended or failed")
     }
 }
