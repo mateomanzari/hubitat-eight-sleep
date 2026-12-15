@@ -1,6 +1,6 @@
 /*
  * Eight Sleep Pod (Unofficial) - Hubitat C-8 driver
- * Experimental v0.6.2-beta.5. No endorsement by Eight Sleep.
+ * Experimental v0.6.2-beta.7. No endorsement by Eight Sleep.
  * Reference: https://github.com/steipete/eightctl
  *
  * Credentials are entered in Hubitat device preferences, never in source.
@@ -60,9 +60,6 @@ metadata {
     preferences {
         input name: "enableBedMonitoring", type: "bool", title: "Experimental: enable confirmed whole-bed occupancy", defaultValue: false
         input name: "enableQuickOccupancy", type: "bool", title: "Experimental: enable quick occupancy (may false trigger)", defaultValue: false
-        input name: "restrictBedHours", type: "bool", title: "Restrict occupancy monitoring to specified hours", defaultValue: true
-        input name: "bedStartTime", type: "time", title: "Monitoring start", description: "Start of listening window (initially 8 PM)", defaultValue: "20:00"
-        input name: "bedEndTime", type: "time", title: "Monitoring end", description: "End of listening window (initially 9 AM). Equal times mean all day.", defaultValue: "09:00"
         input name: "quickEntrySeconds", type: "number", title: "Quick entry seconds (1-30)", description: "Consecutive active seconds before quick occupancy; intended for responsive lighting.", range: "1..30", defaultValue: 2
         input name: "quickExitSeconds", type: "number", title: "Quick exit seconds (1-60)", description: "Consecutive quiet seconds before quick vacancy; stationary occupants may false trigger.", range: "1..60", defaultValue: 2
         input name: "confirmedEntrySeconds", type: "number", title: "Confirmed entry active seconds in rolling window (5-120)", description: "Accumulated active seconds required for confirmed occupancy.", range: "5..120", defaultValue: 30
@@ -86,9 +83,8 @@ metadata {
 @Field static final String CLIENT_ID = "0894c7f33bb94800a03f1f4df13a4f38"
 @Field static final String CLIENT_SECRET = "f0954a3ed5763ba3d06834c73731a32f15f168f47d4f164751275def86db0c76"
 
-def installed() { initializeBedTimeDefaults(); sendEvent(name: "switch", value: "off"); sendEvent(name: "lastError", value: "") }
+def installed() { sendEvent(name: "switch", value: "off"); sendEvent(name: "lastError", value: "") }
 def updated() {
-    initializeBedTimeDefaults()
     stopPresenceStream()
     unschedule()
     if (ambientPolling) runEvery15Minutes("refreshRoomTemperature")
@@ -103,7 +99,7 @@ def updated() {
     }
     configureBedMonitoring()
 }
-def initialize() { initializeBedTimeDefaults(); stopPresenceStream(); discover(); configureBedMonitoring() }
+def initialize() { stopPresenceStream(); discover(); configureBedMonitoring() }
 
 private void reportError(String msg) {
     log.warn "Eight Sleep: ${msg}"
@@ -447,14 +443,6 @@ private void publishMeasuredTemperature(String prefix, String attributeName, Map
 
 private boolean monitoringEnabled() { enableBedMonitoring == true || enableQuickOccupancy == true }
 
-private boolean withinBedHours() {
-    if (restrictBedHours == false) return true
-    def tz = location.timeZone ?: TimeZone.getTimeZone("UTC")
-    int current = new Date(now()).format("HHmm", tz) as Integer
-    int start = bedStartTime ? (toDateTime(bedStartTime).format("HHmm", tz) as Integer) : 2000
-    int end = bedEndTime ? (toDateTime(bedEndTime).format("HHmm", tz) as Integer) : 900
-    return start == end || (start < end ? current >= start && current < end : current >= start || current < end)
-}
 
 private void occupancyEvent(String name, String value) {
     if (device.currentValue(name) != value) sendEvent(name: name, value: value)
@@ -472,13 +460,13 @@ private void configureBedMonitoring() {
 }
 
 def startBedMonitoring() {
-    if (!monitoringEnabled() || !withinBedHours()) return
+    if (!monitoringEnabled()) return
     if (state.presenceProbeActive == true) stopPresenceStream()
     openBedStream(false)
 }
 
 def bedMonitoringTick() {
-    if (!monitoringEnabled() || !withinBedHours()) {
+    if (!monitoringEnabled()) {
         if (state.presenceProbeActive == true && state.bedStreamMode == "monitor") stopPresenceStream()
         return
     }
@@ -531,9 +519,9 @@ def stopPresenceStream() {
 def bedStreamWatchdog() {
     if (state.presenceProbeActive != true || state.bedStreamMode != "monitor") return
     Map r = bedRuntime[device.id.toString()]
-    if (!r || now() - ((r.last ?: r.opened) as Long) >= 30000L || !withinBedHours()) {
+    if (!r || now() - ((r.last ?: r.opened) as Long) >= 30000L) {
         stopPresenceStream()
-        occupancyEvent("presenceStreamStatus", "stale or outside hours")
+        occupancyEvent("presenceStreamStatus", "stale")
         return
     }
     runIn(10, "bedStreamWatchdog")
@@ -595,16 +583,4 @@ def eventStreamStatus(String message) {
     }
 }
 
-private void initializeBedTimeDefaults() {
-    def tz = location.timeZone ?: TimeZone.getTimeZone("UTC")
-    [["bedStartTime", 20], ["bedEndTime", 9]].each { pair ->
-        if (!settings[pair[0]]) {
-            Calendar c = Calendar.getInstance(tz)
-            c.set(Calendar.HOUR_OF_DAY, pair[1] as Integer)
-            c.set(Calendar.MINUTE, 0)
-            c.set(Calendar.SECOND, 0)
-            c.set(Calendar.MILLISECOND, 0)
-            device.updateSetting(pair[0], [type: "time", value: c.time.format("yyyy-MM-dd'T'HH:mm:ss.SSSZ", tz)])
-        }
-    }
-}
+
