@@ -108,6 +108,14 @@ Exit lighting requires a prior confirmed occupied state and a quick occupied-to-
 
 Existing schedule setup and virtual start switch remain required. No Rule Machine rules are needed for these optional actions. Runtime testing of the new app options is outstanding; test with lighting first before enabling temperature actions.
 
+### Automatic bedtime and morning routines (0.6.2-beta.6)
+
+In the existing Eight Sleep Schedule app, open **Automatic bedtime and morning routines (experimental)**. Enable either routine independently, set its start and end times explicitly, and select devices to turn on/off, scene or routine buttons (button 1), or virtual switches that trigger existing automations. Optional temperature schedule start/stop is separate. Use momentary or automatically resetting virtual switches for repeatable triggers; the app does not reset them. Existing schedule start/stop switches are excluded from routine outputs.
+
+Bedtime requires a confirmed vacant-to-occupied transition within its window. Morning requires observed occupancy followed by extended occupied-to-vacant transition within its window. Each runs at most once per configured window (including windows crossing midnight). Unknown states disarm morning detection until occupancy is observed again. Events outside the window are not replayed. Configure the parent monitoring window to cover both routine windows. Use one app instance per household routine to avoid duplicate actions. Bathroom lighting remains independently configurable under the existing occupancy actions section.
+
+All new actions are off by default. The parent detection algorithm is unchanged. Whole-bed detection cannot distinguish sleepers. Runtime validation is outstanding; test with a virtual switch before controlling real devices. Do not use for critical actions.
+
 ## Support
 
 Personal project shared as-is, without a commitment to individual support, feature requests or ongoing maintenance. Community contributions are welcome. Not affiliated with Eight Sleep or Hubitat.
