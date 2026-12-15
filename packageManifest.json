@@ -2,9 +2,9 @@
   "packageName": "Eight Sleep Pod (Unofficial)",
   "minimumHEVersion": "2.2.0",
   "author": "Hubitat Eight Sleep Project",
-  "version": "0.6.1-beta.2",
+  "version": "0.6.1-beta.3",
   "dateReleased": "2026-12-14",
-  "releaseNotes": "Adds privacy-preserving native temperature diagnostics and clarifies default side preference. Scheduler unchanged.",
+  "releaseNotes": "Fixes Hubitat sandbox compilation error in timestamp diagnostics by replacing reflection with explicit type checks. Scheduler unchanged.",
   "documentationLink": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "gitHubUrl": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "drivers": [
