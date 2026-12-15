@@ -1,6 +1,6 @@
 /*
  * Eight Sleep Pod (Unofficial) - Hubitat C-8 driver
- * Experimental v0.6.1-beta.1. No endorsement by Eight Sleep.
+ * Experimental v0.6.1-beta.2. No endorsement by Eight Sleep.
  * Reference: https://github.com/steipete/eightctl
  *
  * Credentials are entered in Hubitat device preferences, never in source.
@@ -22,6 +22,7 @@ metadata {
         attribute "roomTemperatureTimestamp", "string"
         attribute "roomTemperatureAgeMinutes", "number"
         attribute "roomTemperatureStatus", "string"
+        attribute "roomTemperatureDiagnostic", "string"
         command "discover"
         command "setLevel", [[name: "Level (-10 to 10)", type: "NUMBER"]]
         command "setSideLevel", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]], [name: "Level (-10 to 10)", type: "NUMBER"]]
@@ -40,7 +41,7 @@ metadata {
         input name: "ambientPolling", type: "bool", title: "Experimental: poll native room temperature every 15 minutes", defaultValue: false
         input name: "email", type: "string", title: "Eight Sleep account email", required: true
         input name: "password", type: "password", title: "Eight Sleep password", required: true
-        input name: "defaultSide", type: "enum", title: "Side controlled by Switch/on/off and setLevel", options: ["left", "right", "solo", "both"], defaultValue: "left", required: true
+        input name: "defaultSide", type: "enum", title: "Default control side (Solo only for single-user discovery; Both controls all assigned sides)", options: ["left", "right", "solo", "both"], defaultValue: "left", required: true
         input name: "deviceIdOverride", type: "string", title: "Device ID (optional; leave blank for automatic discovery)", required: false
         input name: "createVoiceChildren", type: "bool", title: "Create Alexa voice thermostat child devices (requires child driver)", defaultValue: false
         input name: "logEnable", type: "bool", title: "Enable diagnostic logs (no secrets)", defaultValue: false
@@ -297,11 +298,26 @@ def refreshRoomTemperature() {
         String uid = URLEncoder.encode(accountId(), "UTF-8")
         Map data = api("GET", "${CLIENT_API}/users/${uid}/trends?tz=${zone}&from=${from}&to=${to}&include-main=false&include-all-sessions=true&model-version=v2") as Map
         Map latest = [:]
+        int daysCount = 0, sessionsCount = 0, roomPoints = 0, numericPoints = 0, parsedPoints = 0
+        Set timestampTypes = [] as Set
+        Set seriesKeys = [] as Set
+        daysCount = (data?.days ?: []).size()
+        (data?.days ?: []).each { day ->
+            (day?.sessions ?: []).each { session ->
+                sessionsCount++
+                if (session?.timeseries instanceof Map) seriesKeys.addAll(session.timeseries.keySet().collect { it.toString() })
+            }
+        }
         ["tempRoomC", "tempBedC"].each { key ->
             (data?.days ?: []).each { day ->
                 (day?.sessions ?: []).each { session ->
                     (session?.timeseries?.get(key) ?: []).each { point ->
+                        if (key == "tempRoomC") {
+                            roomPoints++
+                            if (point instanceof List && point.size() >= 2) timestampTypes.add(point[0]?.getClass()?.simpleName ?: "null")
+                        }
                         if (point instanceof List && point.size() >= 2 && point[1] instanceof Number) {
+                            if (key == "tempRoomC") numericPoints++
                             Long stamp = null
                             try {
                                 if (point[0] instanceof Number) {
@@ -311,6 +327,7 @@ def refreshRoomTemperature() {
                                     stamp = java.time.OffsetDateTime.parse(point[0].toString()).toInstant().toEpochMilli()
                                 }
                             } catch (Exception ignored) {}
+                            if (key == "tempRoomC" && stamp != null) parsedPoints++
                             if (stamp != null && stamp > 0 && stamp <= now() + 60000L && (!latest[key] || stamp > latest[key].stamp)) {
                                 latest[key] = [stamp: stamp, value: point[1]]
                             }
@@ -319,9 +336,10 @@ def refreshRoomTemperature() {
                 }
             }
         }
+        sendEvent(name: "roomTemperatureDiagnostic", value: "days=${daysCount}; sessions=${sessionsCount}; roomPoints=${roomPoints}; numeric=${numericPoints}; parsed=${parsedPoints}; timestampTypes=${timestampTypes.join(',')}; series=${seriesKeys.join(',')}".take(900))
         def room = latest.tempRoomC
         if (!room) {
-            sendEvent(name: "roomTemperatureStatus", value: "No timestamped room reading")
+            sendEvent(name: "roomTemperatureStatus", value: roomPoints == 0 ? "No room samples returned" : "No usable timestamped room reading")
             return
         }
         String unit = location.temperatureScale == "C" ? "C" : "F"
