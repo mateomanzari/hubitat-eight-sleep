@@ -75,13 +75,26 @@ A subscription-related restriction is a plausible explanation for the empty slee
 
 References: [Home Assistant integration](https://github.com/lukas-clarke/eight_sleep), [measured versus converted bed temperature discussion (Pod 6)](https://github.com/lukas-clarke/eight_sleep/issues/163), and [SleepController cloud adapter](https://github.com/dgkenn/SleepController/blob/8d94cca12f231f39053403240bb99d7101d81cda/sleepctl/adapters/eightsleep_cloud.py).
 
-## Experimental bed sensor stream (0.6.2-beta.1)
+## Experimental bed occupancy (0.6.2-beta.2)
 
 A stock unsubscribed Pod 5 returned authenticated NDJSON piezo data at approximately one message per second, including with thermal control off. Short controlled tests showed 4.9% active seconds when empty and 100% when occupied on either side. This is not overnight validation, and the observed stream does not identify individual sides.
 
-This release only tests Hubitat transport compatibility. Enable **Experimental: allow manual 60-second bed sensor stream test** in parent preferences, save, and run **testPresenceStream**. Check `presenceProbeResult` and `presenceStreamStatus`. The test stops automatically after 60 seconds or via **stopPresenceStream**. No raw samples are stored or logged, no occupancy events are generated, and no schedule or control actions are triggered. Disabled by default. Hubitat NDJSON framing and runtime behavior remain unverified.
+Beta.1 successfully received a valid piezo NDJSON frame on the author's C-8. The manual transport test remains available. Enable **Experimental: allow manual 60-second bed sensor stream test** in parent preferences, save, and run **testPresenceStream**. Check `presenceProbeResult` and `presenceStreamStatus`. The test stops automatically after 60 seconds or via **stopPresenceStream**. No raw samples are stored or logged, no occupancy events are generated, and no schedule or control actions are triggered. Disabled by default. A valid frame was verified; sustained streaming and beta.2 runtime behavior remain unverified.
 
-Future optional occupancy detection will require sustained activity, configurable monitoring hours and vacancy confirmation, and an explicit unknown state on connection failure. Individual sleeper detection is not established. Lighting and other actions should be configured separately through Rule Machine.
+Beta.2 adds two independently optional whole-bed detectors, both disabled by default. Save preferences to activate monitoring. The default monitoring window is 8 PM to 9 AM in the hub timezone; customize the start/end or disable the restriction. Equal start/end means all day. The window is checked approximately once per minute.
+
+| Preference | Default |
+|---|---|
+| Quick entry / exit | 2 / 2 consecutive active / quiet seconds |
+| Confirmed entry | 30 active seconds in a rolling 60-second window (window expands for thresholds above 60) |
+| Confirmed vacancy | 60 consecutive quiet seconds |
+| Extended vacancy | 5 minutes of consecutive quiet seconds |
+
+The parent exposes `quickBedOccupancy`, `bedOccupancy`, and `extendedBedOccupancy` as occupied, vacant or unknown. Extended vacancy requires confirmed monitoring. Quick detection is experimental and may falsely trigger on ordinary movement or stationary occupants. Cloud transmission alone took approximately 3–4 seconds in local tests. Do not assume a five-second response is guaranteed.
+
+Only fresh timestamped frames contribute to detection; gaps reset evidence. A watchdog checks for stale data every ten seconds (30-second stale threshold). Connection failures reset occupancy to unknown, never vacant. Monitoring attempts to reconnect on the next minute tick while enabled and within hours; full authentication recovery, rate-limit handling and backoff are deferred. To stop monitoring persistently, disable both occupancy preferences and save; the stop command alone is temporary. No raw samples are stored or logged; derived activity is held in volatile driver memory. Hubitat memory behavior, sustained callback cost and overnight accuracy remain untested.
+
+Use Rule Machine custom attribute triggers for lighting or other low-consequence experiments. Trigger on explicit occupied/vacant transitions, never unknown, and add your own time restrictions. No automatic actions or schedule changes are included. Do not use this experimental signal for safety/security or unattended critical control. Individual sleeper detection is not established; one sleeper leaving an occupied bed may not register as vacant.
 
 ## Support
 
