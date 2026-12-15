@@ -1,6 +1,6 @@
 /*
  * Eight Sleep Pod (Unofficial) - Hubitat C-8 driver
- * Experimental v0.6.1-beta.3. No endorsement by Eight Sleep.
+ * Experimental v0.6.1-beta.4. No endorsement by Eight Sleep.
  * Reference: https://github.com/steipete/eightctl
  *
  * Credentials are entered in Hubitat device preferences, never in source.
@@ -293,10 +293,23 @@ def refreshRoomTemperature() {
     try {
         def tz = location.timeZone ?: TimeZone.getTimeZone("UTC")
         String zone = URLEncoder.encode(tz.ID, "UTF-8")
-        String from = new Date(now() - 2L * 86400000L).format("yyyy-MM-dd", tz)
-        String to = new Date(now() + 86400000L).format("yyyy-MM-dd", tz)
-        String uid = URLEncoder.encode(accountId(), "UTF-8")
-        Map data = api("GET", "${CLIENT_API}/users/${uid}/trends?tz=${zone}&from=${from}&to=${to}&include-main=false&include-all-sessions=true&model-version=v2") as Map
+        String from = new Date(now() - 7L * 86400000L).format("yyyy-MM-dd", tz)
+        String to = new Date(now()).format("yyyy-MM-dd", tz)
+        Map users = state.sideUsers instanceof Map ? state.sideUsers : [:]
+        Map targets = [account: accountId()]
+        users.each { side, id -> if (id && !targets.values().contains(id)) targets[side] = id }
+        List allDays = []
+        List responses = []
+        targets.each { label, id ->
+            try {
+                String uid = URLEncoder.encode(id.toString(), "UTF-8")
+                Map result = api("GET", "${CLIENT_API}/users/${uid}/trends?tz=${zone}&from=${from}&to=${to}&include-main=false&include-all-sessions=true&model-version=v2") as Map
+                List days = result?.days instanceof List ? result.days : []
+                allDays.addAll(days)
+                responses.add("${label}:days=${days.size()},keys=${result?.keySet()?.join(',') ?: 'none'}")
+            } catch (Exception ignored) { responses.add("${label}:request failed") }
+        }
+        Map data = [days: allDays]
         Map latest = [:]
         int daysCount = 0, sessionsCount = 0, roomPoints = 0, numericPoints = 0, parsedPoints = 0
         Set timestampTypes = [] as Set
@@ -336,7 +349,7 @@ def refreshRoomTemperature() {
                 }
             }
         }
-        sendEvent(name: "roomTemperatureDiagnostic", value: "days=${daysCount}; sessions=${sessionsCount}; roomPoints=${roomPoints}; numeric=${numericPoints}; parsed=${parsedPoints}; timestampTypes=${timestampTypes.join(',')}; series=${seriesKeys.join(',')}".take(900))
+        sendEvent(name: "roomTemperatureDiagnostic", value: "days=${daysCount}; sessions=${sessionsCount}; roomPoints=${roomPoints}; numeric=${numericPoints}; parsed=${parsedPoints}; timestampTypes=${timestampTypes.join(',')}; series=${seriesKeys.join(',')}; requests=${responses.join(' | ')}".take(900))
         def room = latest.tempRoomC
         if (!room) {
             sendEvent(name: "roomTemperatureStatus", value: roomPoints == 0 ? "No room samples returned" : "No usable timestamped room reading")
