@@ -38,7 +38,7 @@ Relative timing starts when the start switch is triggered. Fixed timing uses the
 
 ## Hubitat Package Manager
 
-HPM can load the public package manifest and display the optional scheduler. Full installation and update behavior remain unverified.
+HPM can load the public package manifest and display the optional scheduler. Updates have been exercised by the author; full installation and compatibility across hubs remain unverified.
 
 1. Open Hubitat Package Manager → Install → From a URL.
 2. Enter `https://raw.githubusercontent.com/mateomanzari/hubitat-eight-sleep/main/packageManifest.json`.
@@ -58,7 +58,22 @@ If you already installed manually, avoid duplicate code installations. Match Up 
 
 ## Experimental native temperature telemetry
 
-The parent driver includes a read-only Refresh Room Temperature command and optional 15-minute polling. It reads Eight Sleep's own sleep-session trends (tempRoomC and tempBedC), using the existing account authentication. The temperature attribute uses the hub's temperature scale. Measurement timestamp, age and status distinguish stale or unavailable telemetry; only readings within 30 minutes are published as temperature events. Previously published values may remain visible when stale; check status and timestamp. Availability before sleep and without Autopilot is unverified. No scheduler compensation is implemented. Available through HPM in version 0.6.1-beta.1. Polling is disabled by default; enable it in the parent device preferences and save. The feature is experimental and not yet runtime tested. The API field reference is the MIT-licensed [Home Assistant integration](https://github.com/lukas-clarke/eight_sleep).
+Version 0.6.1-beta.6 retains the read-only **Refresh Room Temperature** command and optional 15-minute sleep-session temperature polling (disabled by default). It queries the native trends endpoint for `tempRoomC` and `tempBedC`, not converted heating levels.
+
+- Room and bed readings are processed independently. Left and right bed readings are published separately when discovery identifies their physical sides. The legacy `bedTemperature` attribute represents the newest available bed sample across queried users, not an average.
+- Each measurement has its own timestamp, age and status attributes. Only samples within 30 minutes are published as temperature events, in the hub's temperature scale. Previously published values and their metadata may remain visible when unavailable or stale; always check status and timestamp before using a value.
+- `roomTemperatureDiagnostic` reports account-to-sleeper assignment, empty history, malformed responses, recognizable HTTP errors and sample counts without exposing identifiers or credentials.
+- No scheduler compensation is implemented. The experimental measurement path has not been validated with live nonempty samples on Hubitat.
+
+### Investigation results (December 2026)
+
+On the author's unsubscribed Pod 5, direct authenticated tests using the confirmed owner account returned HTTP 200 but empty sleep intervals and seven- and thirty-day trends for both sleepers. Earlier HTTP 403 responses were resolved by using the correct owner credentials. The Pod was online and `isTemperatureAvailable` was true.
+
+Unfiltered device information and the full current-temperature endpoint returned thermal control levels and operating-state information, but no identifiable physical room or mattress measurements. `currentDeviceLevel`, heating levels and Kelvin structures must not be treated as measured temperatures; the availability flag is not a measurement.
+
+A subscription-related restriction is a plausible explanation for the empty sleep history, but has not been proven. Continuous measurements outside sleep sessions and alternative native telemetry sources remain unverified. Subscription-free comfort control is distinct from access to measured temperature data. Leave polling disabled unless testing an account that returns measurement data.
+
+References: [Home Assistant integration](https://github.com/lukas-clarke/eight_sleep), [measured versus converted bed temperature discussion (Pod 6)](https://github.com/lukas-clarke/eight_sleep/issues/163), and [SleepController cloud adapter](https://github.com/dgkenn/SleepController/blob/8d94cca12f231f39053403240bb99d7101d81cda/sleepctl/adapters/eightsleep_cloud.py).
 
 ## Support
 
