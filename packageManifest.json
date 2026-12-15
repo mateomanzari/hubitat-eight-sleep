@@ -2,9 +2,9 @@
   "packageName": "Eight Sleep Pod (Unofficial)",
   "minimumHEVersion": "2.2.0",
   "author": "Hubitat Eight Sleep Project",
-  "version": "0.6.1-beta.4",
+  "version": "0.6.1-beta.5",
   "dateReleased": "2026-12-14",
-  "releaseNotes": "Read-only ambient diagnostic queries distinct assigned sleeper IDs and account ID over seven days ending today; reports response keys and counts. Scheduler unchanged.",
+  "releaseNotes": "Removes Solo from parent command and preference choices; retains legacy internal routing. Single-user physical side is mapped when discovery identifies it; Both remains available. Scheduler unchanged.",
   "documentationLink": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "gitHubUrl": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "drivers": [
