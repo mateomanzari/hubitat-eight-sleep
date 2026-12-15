@@ -75,13 +75,13 @@ A subscription-related restriction is a plausible explanation for the empty slee
 
 References: [Home Assistant integration](https://github.com/lukas-clarke/eight_sleep), [measured versus converted bed temperature discussion (Pod 6)](https://github.com/lukas-clarke/eight_sleep/issues/163), and [SleepController cloud adapter](https://github.com/dgkenn/SleepController/blob/8d94cca12f231f39053403240bb99d7101d81cda/sleepctl/adapters/eightsleep_cloud.py).
 
-## Experimental bed occupancy (0.6.2-beta.2)
+## Experimental bed occupancy (0.6.2-beta.3)
 
 A stock unsubscribed Pod 5 returned authenticated NDJSON piezo data at approximately one message per second, including with thermal control off. Short controlled tests showed 4.9% active seconds when empty and 100% when occupied on either side. This is not overnight validation, and the observed stream does not identify individual sides.
 
 Beta.1 successfully received a valid piezo NDJSON frame on the author's C-8. The manual transport test remains available. Enable **Experimental: allow manual 60-second bed sensor stream test** in parent preferences, save, and run **testPresenceStream**. Check `presenceProbeResult` and `presenceStreamStatus`. The test stops automatically after 60 seconds or via **stopPresenceStream**. No raw samples are stored or logged, no occupancy events are generated, and no schedule or control actions are triggered. Disabled by default. A valid frame was verified; sustained streaming and beta.2 runtime behavior remain unverified.
 
-Beta.2 adds two independently optional whole-bed detectors, both disabled by default. Save preferences to activate monitoring. The default monitoring window is 8 PM to 9 AM in the hub timezone; customize the start/end or disable the restriction. Equal start/end means all day. The window is checked approximately once per minute.
+Beta.2 adds two independently optional whole-bed detectors, both disabled by default. Save preferences to activate monitoring. The default monitoring window is 8 PM to 9 AM in the hub timezone; customize the start/end or disable the restriction. Explicitly set both times: Hubitat may display midnight for unset time fields even though the driver falls back to 8 PM and 9 AM. Equal saved start/end means all day. The window is checked approximately once per minute.
 
 | Preference | Default |
 |---|---|
@@ -95,6 +95,10 @@ The parent exposes `quickBedOccupancy`, `bedOccupancy`, and `extendedBedOccupanc
 Only fresh timestamped frames contribute to detection; gaps reset evidence. A watchdog checks for stale data every ten seconds (30-second stale threshold). Connection failures reset occupancy to unknown, never vacant. Monitoring attempts to reconnect on the next minute tick while enabled and within hours; full authentication recovery, rate-limit handling and backoff are deferred. To stop monitoring persistently, disable both occupancy preferences and save; the stop command alone is temporary. No raw samples are stored or logged; derived activity is held in volatile driver memory. Hubitat memory behavior, sustained callback cost and overnight accuracy remain untested.
 
 Use Rule Machine custom attribute triggers for lighting or other low-consequence experiments. Trigger on explicit occupied/vacant transitions, never unknown, and add your own time restrictions. No automatic actions or schedule changes are included. Do not use this experimental signal for safety/security or unattended critical control. Individual sleeper detection is not established; one sleeper leaving an occupied bed may not register as vacant.
+
+### Example: nighttime pathway lighting
+
+In Rule Machine, create a rule with the parent Eight Sleep device as a Custom Attribute trigger: `quickBedOccupancy` becomes `vacant`. Restrict the rule to your desired nighttime hours, then set your chosen dimmer to a low level (for example 5%). Create a second rule triggered by `quickBedOccupancy` becoming `occupied` to turn that light off. For additional protection, require a previously confirmed occupied state before acting on vacancy. Never trigger on unknown. Test the sensor before enabling these rules; quick vacancy can misclassify a stationary occupant. No lights are selected or controlled by the driver itself.
 
 ## Support
 
