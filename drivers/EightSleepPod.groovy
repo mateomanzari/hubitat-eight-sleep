@@ -1,6 +1,6 @@
 /*
  * Eight Sleep Pod (Unofficial) - Hubitat C-8 driver
- * Experimental v0.6.1-beta.4. No endorsement by Eight Sleep.
+ * Experimental v0.6.1-beta.5. No endorsement by Eight Sleep.
  * Reference: https://github.com/steipete/eightctl
  *
  * Credentials are entered in Hubitat device preferences, never in source.
@@ -25,9 +25,9 @@ metadata {
         attribute "roomTemperatureDiagnostic", "string"
         command "discover"
         command "setLevel", [[name: "Level (-10 to 10)", type: "NUMBER"]]
-        command "setSideLevel", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]], [name: "Level (-10 to 10)", type: "NUMBER"]]
-        command "sideOn", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]]]
-        command "sideOff", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]]]
+        command "setSideLevel", [[name: "Side", type: "ENUM", constraints: ["left", "right", "both"]], [name: "Level (-10 to 10)", type: "NUMBER"]]
+        command "sideOn", [[name: "Side", type: "ENUM", constraints: ["left", "right", "both"]]]
+        command "sideOff", [[name: "Side", type: "ENUM", constraints: ["left", "right", "both"]]]
         attribute "leftMode", "string"
         attribute "rightMode", "string"
         attribute "soloMode", "string"
@@ -41,7 +41,7 @@ metadata {
         input name: "ambientPolling", type: "bool", title: "Experimental: poll native room temperature every 15 minutes", defaultValue: false
         input name: "email", type: "string", title: "Eight Sleep account email", required: true
         input name: "password", type: "password", title: "Eight Sleep password", required: true
-        input name: "defaultSide", type: "enum", title: "Default control side (Solo only for single-user discovery; Both controls all assigned sides)", options: ["left", "right", "solo", "both"], defaultValue: "left", required: true
+        input name: "defaultSide", type: "enum", title: "Default control side (Both controls all assigned sides)", options: ["left", "right", "both"], defaultValue: "left", required: true
         input name: "deviceIdOverride", type: "string", title: "Device ID (optional; leave blank for automatic discovery)", required: false
         input name: "createVoiceChildren", type: "bool", title: "Create Alexa voice thermostat child devices (requires child driver)", defaultValue: false
         input name: "logEnable", type: "bool", title: "Enable diagnostic logs (no secrets)", defaultValue: false
@@ -187,6 +187,7 @@ def discover() {
             if (!right && away.rightUserId) right = away.rightUserId.toString()
         }
         Map sides = [:]
+        state.singlePhysicalSide = left && !right ? "left" : (right && !left ? "right" : null)
         if (left && right && left != right) {
             sides.left = left
             sides.right = right
@@ -225,6 +226,7 @@ private List<String> selectedSides(String requested) {
     if (!sides) throw new IllegalStateException("Run Discover first")
     String target = requested?.toLowerCase() ?: "left"
     if (target == "both") return sides.keySet().sort() as List<String>
+    if (sides.containsKey("solo") && (target == state.singlePhysicalSide)) return ["solo"]
     if (!sides.containsKey(target)) throw new IllegalArgumentException("Side ${target} unavailable; discovered ${sides.keySet()}")
     return [target]
 }
