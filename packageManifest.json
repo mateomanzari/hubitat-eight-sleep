@@ -2,9 +2,9 @@
   "packageName": "Eight Sleep Pod (Unofficial)",
   "minimumHEVersion": "2.2.0",
   "author": "Hubitat Eight Sleep Project",
-  "version": "0.6.2-beta.3",
+  "version": "0.6.2-beta.4",
   "dateReleased": "2026-12-14",
-  "releaseNotes": "Clarifies monitoring time fields and occupancy timing preferences; documents Rule Machine lighting triggers. No occupancy algorithm changes.",
+  "releaseNotes": "Optional occupancy lighting and schedule actions in existing Eight Sleep Schedule app. Disabled by default; parent detection unchanged.",
   "documentationLink": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "gitHubUrl": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "drivers": [
