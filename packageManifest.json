@@ -2,9 +2,9 @@
   "packageName": "Eight Sleep Pod (Unofficial)",
   "minimumHEVersion": "2.2.0",
   "author": "Hubitat Eight Sleep Project",
-  "version": "0.6.2-beta.5",
+  "version": "0.6.2-beta.6",
   "dateReleased": "2026-12-14",
-  "releaseNotes": "Initialize missing monitoring time preferences to 8 PM and 9 AM; preserve existing saved times.",
+  "releaseNotes": "Independent opt-in bedtime and morning routines with device on/off, button and virtual switch actions, separate time windows and once-per-window protection.",
   "documentationLink": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "gitHubUrl": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "drivers": [
