@@ -81,7 +81,7 @@ A stock unsubscribed Pod 5 returned authenticated NDJSON piezo data at approxima
 
 Beta.1 successfully received a valid piezo NDJSON frame on the author's C-8. The manual transport test remains available. Enable **Experimental: allow manual 60-second bed sensor stream test** in parent preferences, save, and run **testPresenceStream**. Check `presenceProbeResult` and `presenceStreamStatus`. The test stops automatically after 60 seconds or via **stopPresenceStream**. No raw samples are stored or logged, no occupancy events are generated, and no schedule or control actions are triggered. Disabled by default. A valid frame was verified; sustained streaming and beta.2 runtime behavior remain unverified.
 
-Beta.2 adds two independently optional whole-bed detectors, both disabled by default. Save preferences to activate monitoring. The default monitoring window is 8 PM to 9 AM in the hub timezone; customize the start/end or disable the restriction. Explicitly set both times: Hubitat may display midnight for unset time fields even though the driver falls back to 8 PM and 9 AM. Equal saved start/end means all day. The window is checked approximately once per minute.
+Beta.2 adds two independently optional whole-bed detectors, both disabled by default. Save preferences to activate monitoring. The default monitoring window is 8 PM to 9 AM in the hub timezone; customize the start/end or disable the restriction. Beta.5 initializes missing monitoring time preferences to 8 PM and 9 AM on install, initialization or preference save. Existing saved times (including midnight) are preserved. Verify the displayed values after saving. Equal saved start/end means all day. The window is checked approximately once per minute.
 
 | Preference | Default |
 |---|---|
