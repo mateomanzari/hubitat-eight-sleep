@@ -1,6 +1,6 @@
 /*
  * Eight Sleep Pod (Unofficial) - Hubitat C-8 driver
- * Experimental v0.6.1-beta.6. No endorsement by Eight Sleep.
+ * Experimental v0.6.2-beta.1. No endorsement by Eight Sleep.
  * Reference: https://github.com/steipete/eightctl
  *
  * Credentials are entered in Hubitat device preferences, never in source.
@@ -16,6 +16,11 @@ metadata {
         capability "Actuator"
         capability "Switch"
         capability "Refresh"
+        capability "Initialize"
+        command "testPresenceStream"
+        command "stopPresenceStream"
+        attribute "presenceStreamStatus", "string"
+        attribute "presenceProbeResult", "string"
         capability "TemperatureMeasurement"
         command "refreshRoomTemperature"
         attribute "bedTemperature", "number"
@@ -49,6 +54,7 @@ metadata {
         attribute "lastError", "string"
     }
     preferences {
+        input name: "enablePresenceProbe", type: "bool", title: "Experimental: allow manual 60-second bed sensor stream test", defaultValue: false
         input name: "ambientPolling", type: "bool", title: "Experimental: poll sleep-session temperatures every 15 minutes", defaultValue: false
         input name: "email", type: "string", title: "Eight Sleep account email", required: true
         input name: "password", type: "password", title: "Eight Sleep password", required: true
@@ -68,6 +74,7 @@ metadata {
 
 def installed() { sendEvent(name: "switch", value: "off"); sendEvent(name: "lastError", value: "") }
 def updated() {
+    stopPresenceStream()
     unschedule()
     if (ambientPolling) runEvery15Minutes("refreshRoomTemperature")
     state.remove("accessToken")
@@ -80,7 +87,7 @@ def updated() {
         discover()
     }
 }
-def initialize() { discover() }
+def initialize() { stopPresenceStream(); discover() }
 
 private void reportError(String msg) {
     log.warn "Eight Sleep: ${msg}"
@@ -416,5 +423,65 @@ private void publishMeasuredTemperature(String prefix, String attributeName, Map
         BigDecimal value = sample.value as BigDecimal
         if (unit == "F") value = value * 9 / 5 + 32
         sendEvent(name: attributeName, value: value.setScale(1, java.math.RoundingMode.HALF_UP), unit: unit)
+    }
+}
+
+// Bounded transport probe only. No occupancy inference, raw sample storage or automation.
+def testPresenceStream() {
+    if (!enablePresenceProbe) {
+        sendEvent(name: "presenceStreamStatus", value: "disabled")
+        return
+    }
+    stopPresenceStream()
+    try {
+        if (!state.deviceId) discover()
+        if (!state.deviceId) throw new IllegalStateException("No device")
+        if (!state.encryptedAccessToken || now() >= ((state.tokenExpiresAt ?: 0L) as Long)) authenticate()
+        state.presenceProbeActive = true
+        sendEvent(name: "presenceProbeResult", value: "Waiting for valid NDJSON")
+        sendEvent(name: "presenceStreamStatus", value: "connecting")
+        runIn(60, "stopPresenceStream")
+        String id = URLEncoder.encode(state.deviceId.toString(), "UTF-8")
+        interfaces.eventStream.connect("${APP_API}/devices/${id}/live", [
+            headers: [Authorization: "Bearer ${decrypt(state.encryptedAccessToken.toString())}", Accept: "application/x-ndjson"],
+            rawData: true, readTimeout: 90
+        ])
+    } catch (Exception ignored) {
+        stopPresenceStream()
+        sendEvent(name: "presenceStreamStatus", value: "connection failed")
+    }
+}
+
+def stopPresenceStream() {
+    boolean wasActive = state.presenceProbeActive == true
+    state.presenceProbeActive = false
+    unschedule("stopPresenceStream")
+    if (wasActive) {
+        try { interfaces.eventStream.close() } catch (Exception ignored) {}
+    }
+    sendEvent(name: "presenceStreamStatus", value: enablePresenceProbe ? "stopped" : "disabled")
+}
+
+def parse(String message) {
+    if (!enablePresenceProbe || state.presenceProbeActive != true || !message) return
+    // Only inspect until the first valid frame; never log or persist incoming samples.
+    if (device.currentValue("presenceProbeResult") == "Valid piezo NDJSON received") return
+    message.readLines().each { line ->
+        try {
+            def frame = new groovy.json.JsonSlurper().parseText(line.trim())
+            if (frame instanceof Map && frame.type == "piezo" && frame.timestamp && frame.samples instanceof List && frame.samples.size() == 10 && frame.samples.every { it instanceof Number }) {
+                sendEvent(name: "presenceProbeResult", value: "Valid piezo NDJSON received")
+                sendEvent(name: "presenceStreamStatus", value: "receiving")
+            }
+        } catch (Exception ignored) {}
+    }
+}
+
+def eventStreamStatus(String message) {
+    if (state.presenceProbeActive != true) return
+    String status = (message ?: "").toLowerCase()
+    if (status.contains("error") || status.contains("closed") || status.contains("disconnect")) {
+        stopPresenceStream()
+        sendEvent(name: "presenceStreamStatus", value: "stream ended or failed")
     }
 }
