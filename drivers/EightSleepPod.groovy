@@ -1,6 +1,6 @@
 /*
  * Eight Sleep Pod (Unofficial) - Hubitat C-8 driver
- * Experimental v0.6.1-beta.2. No endorsement by Eight Sleep.
+ * Experimental v0.6.1-beta.3. No endorsement by Eight Sleep.
  * Reference: https://github.com/steipete/eightctl
  *
  * Credentials are entered in Hubitat device preferences, never in source.
@@ -314,7 +314,7 @@ def refreshRoomTemperature() {
                     (session?.timeseries?.get(key) ?: []).each { point ->
                         if (key == "tempRoomC") {
                             roomPoints++
-                            if (point instanceof List && point.size() >= 2) timestampTypes.add(point[0]?.getClass()?.simpleName ?: "null")
+                            if (point instanceof List && point.size() >= 2) timestampTypes.add(point[0] == null ? "null" : (point[0] instanceof Number ? "number" : (point[0] instanceof CharSequence ? "string" : "other")))
                         }
                         if (point instanceof List && point.size() >= 2 && point[1] instanceof Number) {
                             if (key == "tempRoomC") numericPoints++
