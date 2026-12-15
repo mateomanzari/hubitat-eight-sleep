@@ -2,7 +2,7 @@ definition(
     name: "Eight Sleep Schedule",
     namespace: "community.eightsleep",
     author: "Hubitat Eight Sleep Project",
-    description: "Optional temperature profile and experimental occupancy automations (0.6.2-beta.4)",
+    description: "Optional temperature profile and experimental occupancy automations (0.6.2-beta.6)",
     category: "Convenience",
     singleInstance: false
 )
@@ -59,6 +59,21 @@ def mainPage() {
                 paragraph "Exit lighting requires a prior confirmed occupied state. Unknown states disarm exit actions. Schedule start does not restart an active schedule. Whole-bed occupancy cannot identify which sleeper entered."
             }
         }
+        section("Automatic bedtime and morning routines (experimental)") {
+            paragraph "Independent of bathroom lighting. Use one app instance per household routine. Requires confirmed occupancy monitoring on the parent."
+            ["bedtime", "morning"].each { kind ->
+                input "${kind}Enabled", "bool", title: "Enable ${kind} routine", defaultValue: false, submitOnChange: true
+                if (settings["${kind}Enabled"]) {
+                    input "${kind}Start", "time", title: "${kind} window start", required: true
+                    input "${kind}End", "time", title: "${kind} window end", required: true
+                    input "${kind}On", "capability.switch", title: "Devices / scene switches / routine triggers to turn on", multiple: true, required: false
+                    input "${kind}Off", "capability.switch", title: "Devices to turn off", multiple: true, required: false
+                    input "${kind}Buttons", "capability.pushableButton", title: "Scene or routine buttons to push (button 1)", multiple: true, required: false
+                    input "${kind}Schedule", "bool", title: kind == "bedtime" ? "Start this temperature schedule" : "Stop this temperature schedule (leave Pod power unchanged)", defaultValue: false
+                }
+            }
+            paragraph "Morning uses the parent's extended vacancy threshold. Bedtime runs once per evening window; morning once per morning window after observed occupancy. Use momentary or automatically resetting virtual switches for repeatable routine triggers. Avoid selecting the existing schedule start/stop switches as routine outputs."
+        }
         section("Triggers") {
             input "startSwitch", "capability.switch", title: "Virtual switch to start schedule", required: true
             input "stopSwitch", "capability.switch", title: "Optional switch to stop schedule", required: false
@@ -70,7 +85,8 @@ def updated() { unschedule(); unsubscribe(); initialize() }
 def initialize() {
     state.occupancyArmed = false
     state.occupancyLast = [:]
-    if (occupancyActions) {
+    state.routineOccupied = false
+    if (occupancyActions || bedtimeEnabled || morningEnabled) {
         subscribe(pod, "bedOccupancy", occupancyChanged)
         subscribe(pod, "quickBedOccupancy", occupancyChanged)
         subscribe(pod, "extendedBedOccupancy", occupancyChanged)
@@ -251,17 +267,19 @@ private boolean occupancyActionHours() {
 }
 
 def occupancyChanged(evt) {
-    if (!occupancyActions) return
+    if (!occupancyActions && !bedtimeEnabled && !morningEnabled) return
     Map previous = state.occupancyLast ?: [:]
     String prior = previous[evt.name]
     previous[evt.name] = evt.value
     state.occupancyLast = previous
     if (evt.value == "unknown") {
         state.occupancyArmed = false
+        state.routineOccupied = false
         return
     }
     if (evt.name == "bedOccupancy" && evt.value == "occupied") state.occupancyArmed = true
-    if (prior == evt.value || !occupancyActionHours()) return
+    handleRoutineEvent(evt, prior)
+    if (!occupancyActions || prior == evt.value || !occupancyActionHours()) return
     if (evt.name == "quickBedOccupancy" && evt.value == "vacant" && prior == "occupied" && state.occupancyArmed) {
         List owned = state.occupancyOwnedLights ?: []
         (occupancyLights ?: []).each { light ->
@@ -292,5 +310,56 @@ def occupancyChanged(evt) {
             catch (Exception ignored) { log.warn "Occupancy power-off failed" }
         }
         state.occupancyArmed = false
+    }
+}
+
+private String routineWindowKey(String kind) {
+    def a = settings[kind + "Start"]
+    def b = settings[kind + "End"]
+    if (!a || !b) return null
+    def tz = location.timeZone ?: TimeZone.getTimeZone("UTC")
+    Calendar c = Calendar.getInstance(tz)
+    c.timeInMillis = now()
+    int current = c.get(Calendar.HOUR_OF_DAY)*60 + c.get(Calendar.MINUTE)
+    Date ad = toDateTime(a)
+    Date bd = toDateTime(b)
+    Calendar t = Calendar.getInstance(tz)
+    t.time = ad
+    int start = t.get(Calendar.HOUR_OF_DAY)*60 + t.get(Calendar.MINUTE)
+    t.time = bd
+    int end = t.get(Calendar.HOUR_OF_DAY)*60 + t.get(Calendar.MINUTE)
+    if (!(start == end || (start < end ? current >= start && current < end : current >= start || current < end))) return null
+    if (start >= end && current < start) c.add(Calendar.DATE, -1)
+    return c.time.format("yyyy-MM-dd", tz)
+}
+
+private void handleRoutineEvent(evt, String prior) {
+    if (evt.name == "bedOccupancy" && evt.value == "occupied") {
+        state.routineOccupied = true
+        if (bedtimeEnabled && prior == "vacant") runOccupancyRoutine("bedtime")
+    }
+    if (evt.name == "extendedBedOccupancy" && evt.value == "vacant" && prior == "occupied" && state.routineOccupied) {
+        if (morningEnabled) runOccupancyRoutine("morning")
+        state.routineOccupied = false
+    }
+}
+
+private void runOccupancyRoutine(String kind) {
+    String key = routineWindowKey(kind)
+    if (!key || state[kind + "LastWindow"] == key) return
+    state[kind + "LastWindow"] = key
+    ["On", "Off", "Buttons"].each { action ->
+        (settings[kind + action] ?: []).each { d ->
+            try {
+                if (d.id.toString() == pod.id.toString() || d.id.toString() == startSwitch?.id?.toString() || d.id.toString() == stopSwitch?.id?.toString()) return
+                if (action == "On") d.on()
+                else if (action == "Off") d.off()
+                else d.push(1)
+            } catch (Exception ignored) { log.warn "Occupancy routine device command failed" }
+        }
+    }
+    if (settings[kind + "Schedule"]) {
+        if (kind == "bedtime" && !state.active) startSchedule()
+        if (kind == "morning" && state.active) stopSchedule()
     }
 }
