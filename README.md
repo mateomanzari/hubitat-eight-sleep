@@ -2,6 +2,10 @@
 
 Unofficial native Hubitat integration for Eight Sleep Pod 5. Tested by the author on Hubitat C-8 without an active Autopilot subscription. Experimental, shared as-is.
 
+## Compatibility
+
+Pod 5 tested by the author; Pod 4 and Pod 6 reported working by a community user. These reports are not comprehensive compatibility testing.
+
 ## Features
 
 - Automatic account authentication, token renewal and household discovery.
@@ -44,13 +48,17 @@ If you already installed manually, avoid duplicate code installations. Match Up 
 
 ## Limitations and security
 
-- Unofficial cloud API; internet and Eight Sleep service availability are required. API changes may break the integration.
+- Unofficial cloud API; internet and Eight Sleep service availability are required. Continued access is not guaranteed. Eight Sleep may change authentication, API access or behavior at any time, including alongside app or firmware updates. Such changes could break the driver and scheduler and require substantial rework or rebuilding; a fix may not be possible.
 - Subscription-free operation has worked on the author's setup, not guaranteed for every account or future API version.
-- Other Pod generations, long-running token renewal, outage recovery and fixed-clock scheduling have not been comprehensively validated.
+- Pod compatibility beyond the reports above, long-running token renewal, outage recovery and fixed-clock scheduling have not been comprehensively validated.
 - No biometric-driven Autopilot, native Pod schedule editing, hub light control or physical button remapping.
 - Enter credentials only in Hubitat preferences. Never share passwords, tokens, state dumps, or hub backups. Token encryption is not protection against a compromised hub or privileged administrator.
 - Check parent lastError and official app readback if commands fail. Child thermostat values can be optimistic; the both-side child cannot represent differing side levels accurately.
 - The scheduler does not guarantee retries of missed stages after cloud outages.
+
+## Experimental native temperature telemetry
+
+A separate [ambient-temperature-test branch](https://github.com/mateomanzari/hubitat-eight-sleep/tree/ambient-temperature-test) adds a read-only Refresh Room Temperature command and optional 15-minute polling. It reads Eight Sleep's own sleep-session trends (tempRoomC and tempBedC), using the existing account authentication. The temperature attribute uses the hub's temperature scale. Measurement timestamp, age and status distinguish stale or unavailable telemetry; only readings within 30 minutes are published as temperature events. Previously published values may remain visible when stale; check status and timestamp. Availability before sleep and without Autopilot is unverified. No scheduler compensation is implemented. This branch is not distributed through HPM; it is experimental and not yet runtime tested. The API field reference is the MIT-licensed [Home Assistant integration](https://github.com/lukas-clarke/eight_sleep).
 
 ## Support
 
