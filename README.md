@@ -75,6 +75,14 @@ A subscription-related restriction is a plausible explanation for the empty slee
 
 References: [Home Assistant integration](https://github.com/lukas-clarke/eight_sleep), [measured versus converted bed temperature discussion (Pod 6)](https://github.com/lukas-clarke/eight_sleep/issues/163), and [SleepController cloud adapter](https://github.com/dgkenn/SleepController/blob/8d94cca12f231f39053403240bb99d7101d81cda/sleepctl/adapters/eightsleep_cloud.py).
 
+## Experimental bed sensor stream (0.6.2-beta.1)
+
+A stock unsubscribed Pod 5 returned authenticated NDJSON piezo data at approximately one message per second, including with thermal control off. Short controlled tests showed 4.9% active seconds when empty and 100% when occupied on either side. This is not overnight validation, and the observed stream does not identify individual sides.
+
+This release only tests Hubitat transport compatibility. Enable **Experimental: allow manual 60-second bed sensor stream test** in parent preferences, save, and run **testPresenceStream**. Check `presenceProbeResult` and `presenceStreamStatus`. The test stops automatically after 60 seconds or via **stopPresenceStream**. No raw samples are stored or logged, no occupancy events are generated, and no schedule or control actions are triggered. Disabled by default. Hubitat NDJSON framing and runtime behavior remain unverified.
+
+Future optional occupancy detection will require sustained activity, configurable monitoring hours and vacancy confirmation, and an explicit unknown state on connection failure. Individual sleeper detection is not established. Lighting and other actions should be configured separately through Rule Machine.
+
 ## Support
 
 Personal project shared as-is, without a commitment to individual support, feature requests or ongoing maintenance. Community contributions are welcome. Not affiliated with Eight Sleep or Hubitat.
