@@ -2,7 +2,7 @@ definition(
     name: "Eight Sleep Schedule",
     namespace: "community.eightsleep",
     author: "Hubitat Eight Sleep Project",
-    description: "Optional temperature profile for the Eight Sleep Pod parent driver",
+    description: "Optional temperature profile and experimental occupancy automations (0.6.2-beta.4)",
     category: "Convenience",
     singleInstance: false
 )
@@ -44,6 +44,21 @@ def mainPage() {
             input "pollMinutes", "enum", title: "Check for external adjustments every", options: ["2":"2 minutes","3":"3 minutes","5":"5 minutes"], defaultValue: "3"
             paragraph "When enabled, manual changes hold until the next scheduled stage. When disabled, manual changes cancel this side\'s schedule."
         }
+        section("Experimental bed occupancy automations") {
+            input "occupancyActions", "bool", title: "Enable occupancy actions", defaultValue: false, submitOnChange: true
+            if (occupancyActions) {
+                paragraph "Whole-bed detection only. Enable the corresponding occupancy detectors on the parent device. Do not use for safety-critical actions."
+                input "occupancyActionStart", "time", title: "Action window start (set explicitly)", required: true
+                input "occupancyActionEnd", "time", title: "Action window end (set explicitly)", required: true
+                input "occupancyLights", "capability.switchLevel", title: "Dimmer lights to turn on when leaving bed", multiple: true, required: false
+                input "occupancyBrightness", "number", title: "Light brightness (%)", range: "1..100", defaultValue: 5
+                input "occupancyLightsOff", "bool", title: "Turn automation-owned lights off on return", defaultValue: false
+                input "occupancyStartSchedule", "bool", title: "Start this side's schedule on confirmed whole-bed entry", defaultValue: false
+                input "occupancyStopSchedule", "bool", title: "Stop this schedule on extended vacancy", defaultValue: false
+                input "occupancyPowerOff", "bool", title: "Power off this side on extended vacancy", defaultValue: false
+                paragraph "Exit lighting requires a prior confirmed occupied state. Unknown states disarm exit actions. Schedule start does not restart an active schedule. Whole-bed occupancy cannot identify which sleeper entered."
+            }
+        }
         section("Triggers") {
             input "startSwitch", "capability.switch", title: "Virtual switch to start schedule", required: true
             input "stopSwitch", "capability.switch", title: "Optional switch to stop schedule", required: false
@@ -53,6 +68,13 @@ def mainPage() {
 def installed() { initialize() }
 def updated() { unschedule(); unsubscribe(); initialize() }
 def initialize() {
+    state.occupancyArmed = false
+    state.occupancyLast = [:]
+    if (occupancyActions) {
+        subscribe(pod, "bedOccupancy", occupancyChanged)
+        subscribe(pod, "quickBedOccupancy", occupancyChanged)
+        subscribe(pod, "extendedBedOccupancy", occupancyChanged)
+    }
     subscribe(startSwitch, "switch.on", startSchedule)
     if (stopSwitch) subscribe(stopSwitch, "switch.on", stopSchedule)
     subscribe(pod, "${targetSide}Level", observedLevel)
@@ -217,4 +239,58 @@ def observedMode(evt) {
     // A deliberate power-off always cancels this side's schedule.
     log.info "Bed side switched off; stopping ${targetSide} schedule"
     stopSchedule()
+}
+
+private boolean occupancyActionHours() {
+    if (!occupancyActionStart || !occupancyActionEnd) return false
+    def tz = location.timeZone ?: TimeZone.getTimeZone("UTC")
+    int current = new Date(now()).format("HHmm", tz) as Integer
+    int start = toDateTime(occupancyActionStart).format("HHmm", tz) as Integer
+    int end = toDateTime(occupancyActionEnd).format("HHmm", tz) as Integer
+    return start == end || (start < end ? current >= start && current < end : current >= start || current < end)
+}
+
+def occupancyChanged(evt) {
+    if (!occupancyActions) return
+    Map previous = state.occupancyLast ?: [:]
+    String prior = previous[evt.name]
+    previous[evt.name] = evt.value
+    state.occupancyLast = previous
+    if (evt.value == "unknown") {
+        state.occupancyArmed = false
+        return
+    }
+    if (evt.name == "bedOccupancy" && evt.value == "occupied") state.occupancyArmed = true
+    if (prior == evt.value || !occupancyActionHours()) return
+    if (evt.name == "quickBedOccupancy" && evt.value == "vacant" && prior == "occupied" && state.occupancyArmed) {
+        List owned = state.occupancyOwnedLights ?: []
+        (occupancyLights ?: []).each { light ->
+            try {
+                if (light.currentValue("switch") == "off") {
+                    light.setLevel((occupancyBrightness ?: 5) as Integer)
+                    if (!owned.contains(light.id.toString())) owned.add(light.id.toString())
+                }
+            } catch (Exception ignored) { log.warn "Occupancy light command failed" }
+        }
+        state.occupancyOwnedLights = owned
+    }
+    if (evt.name == "quickBedOccupancy" && evt.value == "occupied" && occupancyLightsOff) {
+        List owned = state.occupancyOwnedLights ?: []
+        (occupancyLights ?: []).each { light ->
+            if (owned.contains(light.id.toString())) {
+                try { light.off(); owned.remove(light.id.toString()) }
+                catch (Exception ignored) { log.warn "Occupancy light off failed" }
+            }
+        }
+        state.occupancyOwnedLights = owned
+    }
+    if (evt.name == "bedOccupancy" && evt.value == "occupied" && prior == "vacant" && occupancyStartSchedule && !state.active) startSchedule()
+    if (evt.name == "extendedBedOccupancy" && evt.value == "vacant" && prior == "occupied" && state.occupancyArmed) {
+        if (occupancyStopSchedule || occupancyPowerOff) stopSchedule()
+        if (occupancyPowerOff) {
+            try { pod.sideOff(targetSide) }
+            catch (Exception ignored) { log.warn "Occupancy power-off failed" }
+        }
+        state.occupancyArmed = false
+    }
 }
