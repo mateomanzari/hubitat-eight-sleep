@@ -100,6 +100,14 @@ Use Rule Machine custom attribute triggers for lighting or other low-consequence
 
 In Rule Machine, create a rule with the parent Eight Sleep device as a Custom Attribute trigger: `quickBedOccupancy` becomes `vacant`. Restrict the rule to your desired nighttime hours, then set your chosen dimmer to a low level (for example 5%). Create a second rule triggered by `quickBedOccupancy` becoming `occupied` to turn that light off. For additional protection, require a previously confirmed occupied state before acting on vacancy. Never trigger on unknown. Test the sensor before enabling these rules; quick vacancy can misclassify a stationary occupant. No lights are selected or controlled by the driver itself.
 
+### Optional built-in occupancy actions (0.6.2-beta.4)
+
+Open an existing Eight Sleep Schedule app instance and enable **Experimental bed occupancy automations**. Set both action-window times explicitly, select optional dimmer lights, set brightness (default 5%), and optionally enable light-off on return, schedule start on confirmed entry, schedule stop or side power-off on extended vacancy. All actions are opt-in. Enable quick and confirmed occupancy on the parent for exit lighting; confirmed occupancy is needed for schedule actions.
+
+Exit lighting requires a prior confirmed occupied state and a quick occupied-to-vacant transition. Unknown disarms exit actions. Only lights observed off before the app turns them on are tracked for return shutoff; manual changes after activation are not tracked. Actions are restricted to the configured window, including return shutoff; lights may need manual shutoff after the window ends. Use only one app instance for a given set of lights. Schedule start requires a confirmed vacant-to-occupied transition and does not restart an active schedule. Whole-bed detection cannot identify individual sleepers; do not enable a partner's schedule expecting side-specific detection.
+
+Existing schedule setup and virtual start switch remain required. No Rule Machine rules are needed for these optional actions. Runtime testing of the new app options is outstanding; test with lighting first before enabling temperature actions.
+
 ## Support
 
 Personal project shared as-is, without a commitment to individual support, feature requests or ongoing maintenance. Community contributions are welcome. Not affiliated with Eight Sleep or Hubitat.
