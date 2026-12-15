@@ -16,6 +16,12 @@ metadata {
         capability "Actuator"
         capability "Switch"
         capability "Refresh"
+        capability "TemperatureMeasurement"
+        command "refreshRoomTemperature"
+        attribute "bedTemperature", "number"
+        attribute "roomTemperatureTimestamp", "string"
+        attribute "roomTemperatureAgeMinutes", "number"
+        attribute "roomTemperatureStatus", "string"
         command "discover"
         command "setLevel", [[name: "Level (-10 to 10)", type: "NUMBER"]]
         command "setSideLevel", [[name: "Side", type: "ENUM", constraints: ["left", "right", "solo", "both"]], [name: "Level (-10 to 10)", type: "NUMBER"]]
@@ -31,6 +37,7 @@ metadata {
         attribute "lastError", "string"
     }
     preferences {
+        input name: "ambientPolling", type: "bool", title: "Experimental: poll native room temperature every 15 minutes", defaultValue: false
         input name: "email", type: "string", title: "Eight Sleep account email", required: true
         input name: "password", type: "password", title: "Eight Sleep password", required: true
         input name: "defaultSide", type: "enum", title: "Side controlled by Switch/on/off and setLevel", options: ["left", "right", "solo", "both"], defaultValue: "left", required: true
@@ -50,6 +57,7 @@ metadata {
 def installed() { sendEvent(name: "switch", value: "off"); sendEvent(name: "lastError", value: "") }
 def updated() {
     unschedule()
+    if (ambientPolling) runEvery15Minutes("refreshRoomTemperature")
     state.remove("accessToken")
     state.remove("encryptedAccessToken")
     state.remove("tokenExpiresAt")
@@ -276,4 +284,63 @@ def refresh() {
         sendEvent(name: "switch", value: anyOn ? "on" : "off")
         clearError()
     } catch (Exception e) { reportError("Refresh failed: ${e.message}") }
+}
+
+
+// Experimental read-only telemetry; never changes Pod comfort or power.
+def refreshRoomTemperature() {
+    try {
+        def tz = location.timeZone ?: TimeZone.getTimeZone("UTC")
+        String zone = URLEncoder.encode(tz.ID, "UTF-8")
+        String from = new Date(now() - 2L * 86400000L).format("yyyy-MM-dd", tz)
+        String to = new Date(now() + 86400000L).format("yyyy-MM-dd", tz)
+        String uid = URLEncoder.encode(accountId(), "UTF-8")
+        Map data = api("GET", "${CLIENT_API}/users/${uid}/trends?tz=${zone}&from=${from}&to=${to}&include-main=false&include-all-sessions=true&model-version=v2") as Map
+        Map latest = [:]
+        ["tempRoomC", "tempBedC"].each { key ->
+            (data?.days ?: []).each { day ->
+                (day?.sessions ?: []).each { session ->
+                    (session?.timeseries?.get(key) ?: []).each { point ->
+                        if (point instanceof List && point.size() >= 2 && point[1] instanceof Number) {
+                            Long stamp = null
+                            try {
+                                if (point[0] instanceof Number) {
+                                    stamp = point[0].longValue()
+                                    if (stamp < 100000000000L) stamp *= 1000L
+                                } else {
+                                    stamp = java.time.OffsetDateTime.parse(point[0].toString()).toInstant().toEpochMilli()
+                                }
+                            } catch (Exception ignored) {}
+                            if (stamp != null && stamp > 0 && stamp <= now() + 60000L && (!latest[key] || stamp > latest[key].stamp)) {
+                                latest[key] = [stamp: stamp, value: point[1]]
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        def room = latest.tempRoomC
+        if (!room) {
+            sendEvent(name: "roomTemperatureStatus", value: "No timestamped room reading")
+            return
+        }
+        String unit = location.temperatureScale == "C" ? "C" : "F"
+        BigDecimal age = Math.max(0L, now() - (room.stamp as Long)) / 60000.0
+        sendEvent(name: "roomTemperatureTimestamp", value: new Date(room.stamp as Long).format("yyyy-MM-dd HH:mm:ss z", tz))
+        sendEvent(name: "roomTemperatureAgeMinutes", value: age.setScale(1, java.math.RoundingMode.HALF_UP))
+        sendEvent(name: "roomTemperatureStatus", value: age <= 30 ? "Current (within 30 min)" : "Stale")
+        if (age <= 30) {
+            BigDecimal value = room.value as BigDecimal
+            if (unit == "F") value = value * 9 / 5 + 32
+            sendEvent(name: "temperature", value: value.setScale(1, java.math.RoundingMode.HALF_UP), unit: unit)
+        }
+        def bed = latest.tempBedC
+        if (bed && now() - (bed.stamp as Long) <= 1800000L) {
+            BigDecimal value = bed.value as BigDecimal
+            if (unit == "F") value = value * 9 / 5 + 32
+            sendEvent(name: "bedTemperature", value: value.setScale(1, java.math.RoundingMode.HALF_UP), unit: unit)
+        }
+    } catch (Exception e) {
+        sendEvent(name: "roomTemperatureStatus", value: "Telemetry unavailable (" + e.class.simpleName + ")")
+    }
 }
