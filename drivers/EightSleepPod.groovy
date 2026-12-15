@@ -1,6 +1,6 @@
 /*
  * Eight Sleep Pod (Unofficial) - Hubitat C-8 driver
- * Experimental v0.6.1-beta.5. No endorsement by Eight Sleep.
+ * Experimental v0.6.1-beta.6. No endorsement by Eight Sleep.
  * Reference: https://github.com/steipete/eightctl
  *
  * Credentials are entered in Hubitat device preferences, never in source.
@@ -19,6 +19,17 @@ metadata {
         capability "TemperatureMeasurement"
         command "refreshRoomTemperature"
         attribute "bedTemperature", "number"
+        attribute "bedTemperatureStatus", "string"
+        attribute "bedTemperatureTimestamp", "string"
+        attribute "bedTemperatureAgeMinutes", "number"
+        attribute "leftBedTemperature", "number"
+        attribute "leftBedTemperatureStatus", "string"
+        attribute "leftBedTemperatureTimestamp", "string"
+        attribute "leftBedTemperatureAgeMinutes", "number"
+        attribute "rightBedTemperature", "number"
+        attribute "rightBedTemperatureStatus", "string"
+        attribute "rightBedTemperatureTimestamp", "string"
+        attribute "rightBedTemperatureAgeMinutes", "number"
         attribute "roomTemperatureTimestamp", "string"
         attribute "roomTemperatureAgeMinutes", "number"
         attribute "roomTemperatureStatus", "string"
@@ -38,7 +49,7 @@ metadata {
         attribute "lastError", "string"
     }
     preferences {
-        input name: "ambientPolling", type: "bool", title: "Experimental: poll native room temperature every 15 minutes", defaultValue: false
+        input name: "ambientPolling", type: "bool", title: "Experimental: poll sleep-session temperatures every 15 minutes", defaultValue: false
         input name: "email", type: "string", title: "Eight Sleep account email", required: true
         input name: "password", type: "password", title: "Eight Sleep password", required: true
         input name: "defaultSide", type: "enum", title: "Default control side (Both controls all assigned sides)", options: ["left", "right", "both"], defaultValue: "left", required: true
@@ -298,82 +309,112 @@ def refreshRoomTemperature() {
         String from = new Date(now() - 7L * 86400000L).format("yyyy-MM-dd", tz)
         String to = new Date(now()).format("yyyy-MM-dd", tz)
         Map users = state.sideUsers instanceof Map ? state.sideUsers : [:]
-        Map targets = [account: accountId()]
-        users.each { side, id -> if (id && !targets.values().contains(id)) targets[side] = id }
-        List allDays = []
+        String account = accountId()
+        Map targets = [:]
+        users.each { side, id -> if (id) targets[side] = id.toString() }
+        if (!targets.values().contains(account)) targets.account = account
+        Map cache = [:]
+        Map latest = [:]
+        Map outcomes = [:]
         List responses = []
         targets.each { label, id ->
-            try {
-                String uid = URLEncoder.encode(id.toString(), "UTF-8")
-                Map result = api("GET", "${CLIENT_API}/users/${uid}/trends?tz=${zone}&from=${from}&to=${to}&include-main=false&include-all-sessions=true&model-version=v2") as Map
-                List days = result?.days instanceof List ? result.days : []
-                allDays.addAll(days)
-                responses.add("${label}:days=${days.size()},keys=${result?.keySet()?.join(',') ?: 'none'}")
-            } catch (Exception ignored) { responses.add("${label}:request failed") }
-        }
-        Map data = [days: allDays]
-        Map latest = [:]
-        int daysCount = 0, sessionsCount = 0, roomPoints = 0, numericPoints = 0, parsedPoints = 0
-        Set timestampTypes = [] as Set
-        Set seriesKeys = [] as Set
-        daysCount = (data?.days ?: []).size()
-        (data?.days ?: []).each { day ->
-            (day?.sessions ?: []).each { session ->
-                sessionsCount++
-                if (session?.timeseries instanceof Map) seriesKeys.addAll(session.timeseries.keySet().collect { it.toString() })
+            if (!cache.containsKey(id)) {
+                Map entry = [:]
+                try {
+                    String uid = URLEncoder.encode(id.toString(), "UTF-8")
+                    def result = api("GET", "${CLIENT_API}/users/${uid}/trends?tz=${zone}&from=${from}&to=${to}&include-main=false&include-all-sessions=true&model-version=v2")
+                    if (!(result instanceof Map) || !(result.days instanceof List)) {
+                        entry.status = "Malformed days response"
+                    } else {
+                        entry.status = result.days.isEmpty() ? "Empty history" : "History returned"
+                        entry.days = result.days
+                    }
+                } catch (Exception e) {
+                    // Report only a recognized HTTP status, never the raw error or identifiers.
+                    String message = e.message ?: ""
+                    def match = message =~ /(?i)(?:HTTP\s*|status(?: code)?[ :=]+|\b)([45][0-9]{2})\b/
+                    entry.status = match.find() ? "HTTP ${match.group(1)}" : "Request failed"
+                }
+                cache[id] = entry
             }
-        }
-        ["tempRoomC", "tempBedC"].each { key ->
-            (data?.days ?: []).each { day ->
+            Map entry = cache[id]
+            outcomes[label] = entry.status
+            int sessions = 0
+            int roomPoints = 0
+            int bedPoints = 0
+            (entry.days ?: []).each { day ->
                 (day?.sessions ?: []).each { session ->
-                    (session?.timeseries?.get(key) ?: []).each { point ->
-                        if (key == "tempRoomC") {
-                            roomPoints++
-                            if (point instanceof List && point.size() >= 2) timestampTypes.add(point[0] == null ? "null" : (point[0] instanceof Number ? "number" : (point[0] instanceof CharSequence ? "string" : "other")))
-                        }
-                        if (point instanceof List && point.size() >= 2 && point[1] instanceof Number) {
-                            if (key == "tempRoomC") numericPoints++
-                            Long stamp = null
-                            try {
-                                if (point[0] instanceof Number) {
-                                    stamp = point[0].longValue()
-                                    if (stamp < 100000000000L) stamp *= 1000L
-                                } else {
-                                    stamp = java.time.OffsetDateTime.parse(point[0].toString()).toInstant().toEpochMilli()
+                    sessions++
+                    ["tempRoomC", "tempBedC"].each { key ->
+                        def points = session?.timeseries?.get(key)
+                        if (points instanceof List) {
+                            if (key == "tempRoomC") roomPoints += points.size()
+                            else bedPoints += points.size()
+                            points.each { point ->
+                                def sample = temperatureSample(point)
+                                if (sample) {
+                                    String dest = key == "tempRoomC" ? "room" : "bed"
+                                    if (!latest[dest] || sample.stamp > latest[dest].stamp) latest[dest] = sample
+                                    if (key == "tempBedC") {
+                                        String physical = label == "solo" ? state.singlePhysicalSide : label
+                                        if (physical in ["left", "right"]) {
+                                            String sideKey = physical + "Bed"
+                                            if (!latest[sideKey] || sample.stamp > latest[sideKey].stamp) latest[sideKey] = sample
+                                        }
+                                    }
                                 }
-                            } catch (Exception ignored) {}
-                            if (key == "tempRoomC" && stamp != null) parsedPoints++
-                            if (stamp != null && stamp > 0 && stamp <= now() + 60000L && (!latest[key] || stamp > latest[key].stamp)) {
-                                latest[key] = [stamp: stamp, value: point[1]]
                             }
                         }
                     }
                 }
             }
+            responses.add("${label}:${entry.status},days=${entry.days?.size() ?: 0},sessions=${sessions},roomPoints=${roomPoints},bedPoints=${bedPoints}")
         }
-        sendEvent(name: "roomTemperatureDiagnostic", value: "days=${daysCount}; sessions=${sessionsCount}; roomPoints=${roomPoints}; numeric=${numericPoints}; parsed=${parsedPoints}; timestampTypes=${timestampTypes.join(',')}; series=${seriesKeys.join(',')}; requests=${responses.join(' | ')}".take(900))
-        def room = latest.tempRoomC
-        if (!room) {
-            sendEvent(name: "roomTemperatureStatus", value: roomPoints == 0 ? "No room samples returned" : "No usable timestamped room reading")
-            return
+        String relationship = users.findAll { side, id -> id?.toString() == account }.keySet().join(",") ?: "not assigned"
+        sendEvent(name: "roomTemperatureDiagnostic", value: ("account=" + relationship + "; " + responses.join(" | ")).take(900))
+        String overall = outcomes.values().join(", ")
+        publishMeasuredTemperature("roomTemperature", "temperature", latest.room, overall, tz)
+        publishMeasuredTemperature("bedTemperature", "bedTemperature", latest.bed, overall, tz)
+        ["left", "right"].each { side ->
+            String label = users.containsKey(side) ? side : (users.containsKey("solo") && state.singlePhysicalSide == side ? "solo" : null)
+            publishMeasuredTemperature(side + "BedTemperature", side + "BedTemperature", latest[side + "Bed"], label ? outcomes[label] : "Side not assigned", tz)
         }
+    } catch (Exception ignored) {
+        ["roomTemperature", "bedTemperature", "leftBedTemperature", "rightBedTemperature"].each { prefix ->
+            sendEvent(name: prefix + "Status", value: "Telemetry request failed")
+        }
+        sendEvent(name: "roomTemperatureDiagnostic", value: "Telemetry request failed before completion")
+    }
+}
+
+private Map temperatureSample(def point) {
+    if (!(point instanceof List) || point.size() < 2 || !(point[1] instanceof Number)) return null
+    try {
+        Long stamp
+        if (point[0] instanceof Number) {
+            stamp = point[0].longValue()
+            if (stamp < 100000000000L) stamp *= 1000L
+        } else {
+            stamp = java.time.OffsetDateTime.parse(point[0].toString()).toInstant().toEpochMilli()
+        }
+        if (stamp <= 0 || stamp > now() + 60000L) return null
+        return [stamp: stamp, value: point[1] as BigDecimal]
+    } catch (Exception ignored) { return null }
+}
+
+private void publishMeasuredTemperature(String prefix, String attributeName, Map sample, String outcome, def tz) {
+    if (!sample) {
+        sendEvent(name: prefix + "Status", value: "Unavailable: " + (outcome ?: "No history") + "; no usable sample")
+        return
+    }
+    BigDecimal age = Math.max(0L, now() - (sample.stamp as Long)) / 60000.0
+    sendEvent(name: prefix + "Timestamp", value: new Date(sample.stamp as Long).format("yyyy-MM-dd HH:mm:ss z", tz))
+    sendEvent(name: prefix + "AgeMinutes", value: age.setScale(1, java.math.RoundingMode.HALF_UP))
+    sendEvent(name: prefix + "Status", value: age <= 30 ? "Current (within 30 min)" : "Stale")
+    if (age <= 30) {
         String unit = location.temperatureScale == "C" ? "C" : "F"
-        BigDecimal age = Math.max(0L, now() - (room.stamp as Long)) / 60000.0
-        sendEvent(name: "roomTemperatureTimestamp", value: new Date(room.stamp as Long).format("yyyy-MM-dd HH:mm:ss z", tz))
-        sendEvent(name: "roomTemperatureAgeMinutes", value: age.setScale(1, java.math.RoundingMode.HALF_UP))
-        sendEvent(name: "roomTemperatureStatus", value: age <= 30 ? "Current (within 30 min)" : "Stale")
-        if (age <= 30) {
-            BigDecimal value = room.value as BigDecimal
-            if (unit == "F") value = value * 9 / 5 + 32
-            sendEvent(name: "temperature", value: value.setScale(1, java.math.RoundingMode.HALF_UP), unit: unit)
-        }
-        def bed = latest.tempBedC
-        if (bed && now() - (bed.stamp as Long) <= 1800000L) {
-            BigDecimal value = bed.value as BigDecimal
-            if (unit == "F") value = value * 9 / 5 + 32
-            sendEvent(name: "bedTemperature", value: value.setScale(1, java.math.RoundingMode.HALF_UP), unit: unit)
-        }
-    } catch (Exception e) {
-        sendEvent(name: "roomTemperatureStatus", value: "Telemetry unavailable (" + e.class.simpleName + ")")
+        BigDecimal value = sample.value as BigDecimal
+        if (unit == "F") value = value * 9 / 5 + 32
+        sendEvent(name: attributeName, value: value.setScale(1, java.math.RoundingMode.HALF_UP), unit: unit)
     }
 }
