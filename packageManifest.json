@@ -2,9 +2,9 @@
   "packageName": "Eight Sleep Pod (Unofficial)",
   "minimumHEVersion": "2.2.0",
   "author": "Hubitat Eight Sleep Project",
-  "version": "0.6.0-beta.1",
-  "dateReleased": "2026-12-03",
-  "releaseNotes": "Adds optional six-stage per-side scheduler, named instances, virtual start/stop switches and manual override handling. HPM installation not yet validated.",
+  "version": "0.6.1-beta.1",
+  "dateReleased": "2026-12-14",
+  "releaseNotes": "Adds experimental read-only native room and bed temperature monitoring with optional 15-minute polling (disabled by default). Scheduler unchanged. Runtime and HPM update validation pending.",
   "documentationLink": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "gitHubUrl": "https://github.com/mateomanzari/hubitat-eight-sleep",
   "drivers": [
