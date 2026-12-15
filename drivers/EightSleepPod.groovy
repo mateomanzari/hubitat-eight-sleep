@@ -1,6 +1,6 @@
 /*
  * Eight Sleep Pod (Unofficial) - Hubitat C-8 driver
- * Experimental v0.6.2-beta.2. No endorsement by Eight Sleep.
+ * Experimental v0.6.2-beta.3. No endorsement by Eight Sleep.
  * Reference: https://github.com/steipete/eightctl
  *
  * Credentials are entered in Hubitat device preferences, never in source.
@@ -61,13 +61,13 @@ metadata {
         input name: "enableBedMonitoring", type: "bool", title: "Experimental: enable confirmed whole-bed occupancy", defaultValue: false
         input name: "enableQuickOccupancy", type: "bool", title: "Experimental: enable quick occupancy (may false trigger)", defaultValue: false
         input name: "restrictBedHours", type: "bool", title: "Restrict occupancy monitoring to specified hours", defaultValue: true
-        input name: "bedStartTime", type: "time", title: "Monitoring start (default 8 PM)"
-        input name: "bedEndTime", type: "time", title: "Monitoring end (default 9 AM)"
-        input name: "quickEntrySeconds", type: "number", title: "Quick entry seconds (1-30)", range: "1..30", defaultValue: 2
-        input name: "quickExitSeconds", type: "number", title: "Quick exit seconds (1-60)", range: "1..60", defaultValue: 2
-        input name: "confirmedEntrySeconds", type: "number", title: "Confirmed entry active seconds in rolling window (5-120)", range: "5..120", defaultValue: 30
-        input name: "confirmedExitSeconds", type: "number", title: "Confirmed vacancy seconds (5-300)", range: "5..300", defaultValue: 60
-        input name: "extendedExitMinutes", type: "number", title: "Extended vacancy minutes (1-30)", range: "1..30", defaultValue: 5
+        input name: "bedStartTime", type: "time", title: "Monitoring start (set explicitly)", description: "Start of listening window; unset uses 8 PM"
+        input name: "bedEndTime", type: "time", title: "Monitoring end (set explicitly)", description: "End of listening window; unset uses 9 AM. Equal times mean all day."
+        input name: "quickEntrySeconds", type: "number", title: "Quick entry seconds (1-30)", description: "Consecutive active seconds before quick occupancy; intended for responsive lighting.", range: "1..30", defaultValue: 2
+        input name: "quickExitSeconds", type: "number", title: "Quick exit seconds (1-60)", description: "Consecutive quiet seconds before quick vacancy; stationary occupants may false trigger.", range: "1..60", defaultValue: 2
+        input name: "confirmedEntrySeconds", type: "number", title: "Confirmed entry active seconds in rolling window (5-120)", description: "Accumulated active seconds required for confirmed occupancy.", range: "5..120", defaultValue: 30
+        input name: "confirmedExitSeconds", type: "number", title: "Confirmed vacancy seconds (5-300)", description: "Consecutive quiet seconds required for confirmed vacancy.", range: "5..300", defaultValue: 60
+        input name: "extendedExitMinutes", type: "number", title: "Extended vacancy minutes (1-30)", description: "Consecutive quiet minutes for longer absence detection.", range: "1..30", defaultValue: 5
         input name: "enablePresenceProbe", type: "bool", title: "Experimental: allow manual 60-second bed sensor stream test", defaultValue: false
         input name: "ambientPolling", type: "bool", title: "Experimental: poll sleep-session temperatures every 15 minutes", defaultValue: false
         input name: "email", type: "string", title: "Eight Sleep account email", required: true
